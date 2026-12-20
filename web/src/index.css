@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --color-brand-50: #eef5ff;
+  --color-brand-100: #d9e8ff;
+  --color-brand-200: #bcd7ff;
+  --color-brand-300: #8ebdff;
+  --color-brand-400: #5998ff;
+  --color-brand-500: #3374f6;
+  --color-brand-600: #1d57e0;
+  --color-brand-700: #1a46b5;
+  --color-brand-800: #1b3d8f;
+  --color-navy-900: #16324f;
+  --color-navy-950: #0f2238;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-slate-50 text-slate-800 antialiased;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
