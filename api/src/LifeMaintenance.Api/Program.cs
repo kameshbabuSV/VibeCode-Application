@@ -1,6 +1,7 @@
-using LifeMaintenance.Api;
+using LifeMaintenance.Core;
 using LifeMaintenance.Api.Auth;
 using LifeMaintenance.Api.Endpoints;
+using LifeMaintenance.Api.Storage;
 using LifeMaintenance.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
@@ -25,7 +26,14 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 
 builder.Services.AddSupabaseAuth(builder.Configuration);
-builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new EnumTextJsonConverterFactory()));
+builder.Services.AddSingleton(builder.Configuration.GetSection("Supabase").Get<SupabaseOptions>() ?? new SupabaseOptions());
+builder.Services.AddHttpClient<ReceiptStorage>();
+builder.Services.ConfigureHttpJsonOptions(o =>
+{
+    o.SerializerOptions.Converters.Add(new EnumTextJsonConverterFactory());
+    // Optional fields are left out rather than sent as null, matching the web app's types.
+    o.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
+});
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 
@@ -33,7 +41,7 @@ var webOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>(
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(webOrigins)
     .AllowAnyMethod()
-    .WithHeaders("Authorization", "Content-Type", CurrentAccountMiddleware.ProfileHeader)));
+    .WithHeaders("Authorization", "Content-Type")));
 
 var app = builder.Build();
 
@@ -43,6 +51,13 @@ if (!string.IsNullOrEmpty(connectionString) && app.Configuration.GetValue<bool>(
 {
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+}
+
+// Create the private receipts bucket if storage is configured (no-op otherwise).
+using (var scope = app.Services.CreateScope())
+{
+    try { await scope.ServiceProvider.GetRequiredService<ReceiptStorage>().EnsureBucketAsync(); }
+    catch (Exception e) { app.Logger.LogWarning(e, "Receipt storage check failed"); }
 }
 
 app.UseExceptionHandler();
@@ -59,12 +74,11 @@ app.UseAuthorization();
 app.MapGet("/api/health", async (AppDbContext db) =>
 {
     var database = !string.IsNullOrEmpty(connectionString) && await db.Database.CanConnectAsync();
-    return Results.Ok(new { status = "ok", database });
+    return Results.Ok(new { status = "ok", database, receipts = app.Services.GetRequiredService<SupabaseOptions>().SecretKey is { Length: > 0 } });
 }).WithTags("Health");
 
-app.MapAccountEndpoints();
-app.MapBillEndpoints();
-app.MapSubscriptionEndpoints();
+app.MapDataEndpoints();
+app.MapReceiptEndpoints();
 
 app.Run();
 

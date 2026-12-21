@@ -8,20 +8,14 @@ namespace LifeMaintenance.Api.Auth;
 public class CurrentAccount : IAccountContext
 {
     public Guid? AccountId { get; set; }
-    public Guid ProfileId { get; set; }
     public string Email { get; set; } = "";
 
     public Guid RequireAccount() => AccountId ?? throw new UnauthorizedAccessException();
 }
 
-/// <summary>
-/// After the token is validated: finds the account for the Supabase user (creating it on the
-/// first call) and picks the acting profile from the X-Profile-Id header (default: the owner).
-/// </summary>
+/// <summary>After the token is validated: finds the account for the Supabase user, creating it on the first call.</summary>
 public class CurrentAccountMiddleware(RequestDelegate next)
 {
-    public const string ProfileHeader = "X-Profile-Id";
-
     public async Task InvokeAsync(HttpContext http, CurrentAccount current, AppDbContext db)
     {
         var sub = http.User.FindFirst("sub")?.Value;
@@ -52,12 +46,6 @@ public class CurrentAccountMiddleware(RequestDelegate next)
 
             current.AccountId = account.Id;
             current.Email = account.Email;
-
-            var profiles = await db.Profiles.Where(p => p.AccountId == account.Id).Select(p => new { p.Id, p.IsOwner }).ToListAsync();
-            var requested = Guid.TryParse(http.Request.Headers[ProfileHeader], out var pid) ? pid : (Guid?)null;
-            current.ProfileId = profiles.FirstOrDefault(p => p.Id == requested)?.Id
-                ?? profiles.FirstOrDefault(p => p.IsOwner)?.Id
-                ?? Guid.Empty;
         }
         await next(http);
     }

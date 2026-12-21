@@ -1,7 +1,10 @@
 using System.Linq.Expressions;
+using System.Text.Json;
 using LifeMaintenance.Core;
 using LifeMaintenance.Core.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace LifeMaintenance.Infrastructure;
@@ -18,14 +21,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
     public Guid? CurrentAccountId => account.AccountId;
 
     public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<AccountSettings> Settings => Set<AccountSettings>();
     public DbSet<Profile> Profiles => Set<Profile>();
     public DbSet<Household> Households => Set<Household>();
-    public DbSet<HouseholdMember> HouseholdMembers => Set<HouseholdMember>();
-    public DbSet<AccountSettings> Settings => Set<AccountSettings>();
     public DbSet<Bill> Bills => Set<Bill>();
     public DbSet<BillOccurrence> BillOccurrences => Set<BillOccurrence>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
-    public DbSet<SubscriptionPrice> SubscriptionPrices => Set<SubscriptionPrice>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<FuelLog> FuelLogs => Set<FuelLog>();
@@ -35,6 +36,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
     public DbSet<SavingsTransaction> SavingsTransactions => Set<SavingsTransaction>();
     public DbSet<CustomReminder> CustomReminders => Set<CustomReminder>();
     public DbSet<ReminderResolution> ReminderResolutions => Set<ReminderResolution>();
+    public DbSet<UpiTransaction> UpiTransactions => Set<UpiTransaction>();
+    public DbSet<MerchantMapping> MerchantMappings => Set<MerchantMapping>();
+    public DbSet<UpiImportBatch> UpiImports => Set<UpiImportBatch>();
+
+    /// <summary>JSON settings for nested values stored in jsonb columns (enums spelled like the web app).</summary>
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new EnumTextJsonConverterFactory() },
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -46,6 +57,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
             builder.Properties(typeof(Nullable<>).MakeGenericType(type)).HaveConversion(converter);
         }
         builder.Properties<decimal>().HavePrecision(14, 2);
+        builder.Properties<string>().HaveMaxLength(2000);
     }
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -53,35 +65,50 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
         b.Entity<Account>(e =>
         {
             e.HasIndex(x => x.AuthUserId).IsUnique();
-            e.HasMany(x => x.Profiles).WithOne().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Email).HasMaxLength(320);
             e.HasOne(x => x.Settings).WithOne().HasForeignKey<AccountSettings>(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne(x => x.Household).WithOne().HasForeignKey<Household>(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
-        b.Entity<AccountSettings>().HasKey(x => x.AccountId);
-        b.Entity<Household>().HasMany(x => x.Members).WithOne().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
-        b.Entity<HouseholdMember>(e =>
+        b.Entity<AccountSettings>(e =>
         {
-            e.HasKey(x => new { x.HouseholdId, x.ProfileId });
-            e.HasOne<Profile>().WithMany().HasForeignKey(x => x.ProfileId).OnDelete(DeleteBehavior.Cascade);
+            e.HasKey(x => x.AccountId);
+            e.Property(x => x.Channels).AsJson();
         });
 
-        b.Entity<Bill>().HasMany(x => x.Occurrences).WithOne().HasForeignKey(x => x.BillId).OnDelete(DeleteBehavior.Cascade);
-        b.Entity<BillOccurrence>().HasIndex(x => new { x.BillId, x.DueDate }).IsUnique();
-        b.Entity<Subscription>().HasMany(x => x.PriceHistory).WithOne().HasForeignKey(x => x.SubscriptionId).OnDelete(DeleteBehavior.Cascade);
-        b.Entity<Payment>().HasIndex(x => new { x.AccountId, x.ItemId });
-        b.Entity<FuelLog>().HasOne<Vehicle>().WithMany().HasForeignKey(x => x.VehicleId).OnDelete(DeleteBehavior.Cascade);
-        b.Entity<MaintenanceRecord>().HasOne<Vehicle>().WithMany().HasForeignKey(x => x.VehicleId).OnDelete(DeleteBehavior.Cascade);
-        b.Entity<VehicleDocument>().HasOne<Vehicle>().WithMany().HasForeignKey(x => x.VehicleId).OnDelete(DeleteBehavior.Cascade);
-        b.Entity<SavingsTransaction>().HasOne<SavingsGoal>().WithMany().HasForeignKey(x => x.GoalId).OnDelete(DeleteBehavior.Cascade);
-        b.Entity<ReminderResolution>().HasKey(x => new { x.AccountId, x.ReminderKey });
-
-        foreach (var t in new[] { typeof(Bill), typeof(Subscription), typeof(Vehicle), typeof(SavingsGoal) })
+        // Synced records: keyed by (account, the web app's id), and removed with their account.
+        foreach (var type in b.Model.GetEntityTypes().Select(t => t.ClrType).Where(t => typeof(IRecord).IsAssignableFrom(t)).ToList())
         {
-            // Every account-scoped row hangs off its account, so deleting a login removes its data.
-            b.Entity(t).HasOne(typeof(Account)).WithMany().HasForeignKey(nameof(IAccountScoped.AccountId)).OnDelete(DeleteBehavior.Cascade);
+            var e = b.Entity(type);
+            e.HasKey(nameof(IRecord.AccountId), nameof(IRecord.Id));
+            e.Property(nameof(IRecord.Id)).HasMaxLength(200);
+            e.HasOne(typeof(Account)).WithMany().HasForeignKey(nameof(IRecord.AccountId)).OnDelete(DeleteBehavior.Cascade);
         }
-        foreach (var t in new[] { typeof(Payment), typeof(CustomReminder), typeof(ReminderResolution) })
-            b.Entity(t).HasOne(typeof(Account)).WithMany().HasForeignKey(nameof(IAccountScoped.AccountId)).OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<Household>(e =>
+        {
+            e.HasIndex(x => x.AccountId).IsUnique(); // one household per login
+            e.Property(x => x.Members).AsJson();
+        });
+        b.Entity<Bill>().Property(x => x.Recurrence).AsJson();
+        b.Entity<BillOccurrence>().HasIndex(x => new { x.AccountId, x.BillId });
+        b.Entity<Subscription>().Property(x => x.PriceHistory).AsJson();
+        b.Entity<Payment>(e =>
+        {
+            e.HasIndex(x => new { x.AccountId, x.ItemId });
+            e.Property(x => x.Receipt).AsJson();
+        });
+        b.Entity<FuelLog>(e =>
+        {
+            e.HasIndex(x => new { x.AccountId, x.VehicleId });
+            e.Property(x => x.Litres).HasPrecision(12, 3);
+        });
+        b.Entity<MaintenanceRecord>().HasIndex(x => new { x.AccountId, x.VehicleId });
+        b.Entity<VehicleDocument>().HasIndex(x => new { x.AccountId, x.VehicleId });
+        b.Entity<SavingsTransaction>().HasIndex(x => new { x.AccountId, x.GoalId });
+        b.Entity<UpiTransaction>(e =>
+        {
+            e.HasIndex(x => new { x.AccountId, x.Date });
+            e.Property(x => x.Time).HasMaxLength(8);
+        });
 
         // Tenant isolation: rows of other logins are invisible to every query.
         foreach (var entity in b.Model.GetEntityTypes().Where(t => typeof(IAccountScoped).IsAssignableFrom(t.ClrType)))
@@ -96,8 +123,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
 
     public override Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
-        // New rows are stamped with the current account, so callers can't forget it (or forge another).
-        foreach (var entry in ChangeTracker.Entries<IAccountScoped>().Where(e => e.State == EntityState.Added))
+        // Rows are stamped with the current account, so callers can't forget it (or forge another).
+        foreach (var entry in ChangeTracker.Entries<IAccountScoped>().Where(e => e.State is EntityState.Added or EntityState.Modified))
         {
             if (CurrentAccountId is { } id) entry.Entity.AccountId = id;
         }
@@ -108,3 +135,21 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
 public class EnumTextConverter<T>() : ValueConverter<T, string>(
     v => EnumText.Format(typeof(T), v!),
     s => (T)EnumText.Parse(typeof(T), s)) where T : struct, Enum;
+
+static class JsonColumn
+{
+    /// <summary>Stores a nested value (a repeat rule, price history, receipt…) as a jsonb column.</summary>
+    public static PropertyBuilder<T> AsJson<T>(this PropertyBuilder<T> p)
+    {
+        p.HasConversion(
+            new ValueConverter<T, string>(
+                v => JsonSerializer.Serialize(v, AppDbContext.Json),
+                s => JsonSerializer.Deserialize<T>(s, AppDbContext.Json)!),
+            new ValueComparer<T>(
+                (a, c) => JsonSerializer.Serialize(a, AppDbContext.Json) == JsonSerializer.Serialize(c, AppDbContext.Json),
+                v => JsonSerializer.Serialize(v, AppDbContext.Json).GetHashCode(),
+                v => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(v, AppDbContext.Json), AppDbContext.Json)!));
+        p.HasColumnType("jsonb");
+        return p;
+    }
+}

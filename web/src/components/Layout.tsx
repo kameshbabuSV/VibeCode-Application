@@ -1,6 +1,10 @@
 import {
+  AlertTriangle,
   Bell,
   Car,
+  Cloud,
+  CloudOff,
+  LoaderCircle,
   ChevronsUpDown,
   House,
   LayoutDashboard,
@@ -10,6 +14,7 @@ import {
   Receipt,
   Repeat,
   Settings as SettingsIcon,
+  Smartphone,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -31,6 +36,7 @@ const nav: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/bills', label: 'Bills & Payments', icon: Receipt },
   { to: '/subscriptions', label: 'Subscription Tracker', icon: Repeat },
+  { to: '/upi', label: 'UPI Payments', icon: Smartphone },
   { to: '/household', label: 'Household', icon: House },
   { to: '/vehicles', label: 'Vehicle Companion', icon: Car },
   { to: '/savings', label: 'Savings Commitments', icon: PiggyBank },
@@ -150,9 +156,35 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
       <div className="border-t border-white/10 pt-3">
+        <SyncBadge />
         <UserSwitcher />
       </div>
     </div>
+  )
+}
+
+/** Whether this device's changes have reached the server. Hidden for the demo sign-in (nothing syncs). */
+function SyncBadge({ compact }: { compact?: boolean }) {
+  const { sync } = useStore()
+  if (sync.status === 'local' || (compact && sync.status === 'synced')) return null
+  const view = {
+    synced: { icon: Cloud, text: 'All changes saved', tone: 'text-slate-400' },
+    saving: { icon: LoaderCircle, text: 'Saving…', tone: 'text-slate-400' },
+    offline: { icon: CloudOff, text: 'Offline — changes will sync when you reconnect', tone: 'text-amber-400' },
+    error: { icon: AlertTriangle, text: `Couldn't save: ${sync.message ?? 'unknown error'}. Tap to retry.`, tone: 'text-rose-400' },
+  }[sync.status]
+  const Icon = view.icon
+  if (compact)
+    return (
+      <button type="button" onClick={sync.retry} title={view.text} aria-label={view.text} className={cx('rounded p-0.5', sync.status === 'error' ? 'text-rose-600' : sync.status === 'offline' ? 'text-amber-600' : 'text-slate-400')}>
+        <Icon className={cx('size-4', sync.status === 'saving' && 'animate-spin')} />
+      </button>
+    )
+  return (
+    <button type="button" onClick={sync.retry} title="Sync now" className={cx('mb-2 flex w-full items-start gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-white/5', view.tone)}>
+      <Icon className={cx('mt-px size-3.5 shrink-0', sync.status === 'saving' && 'animate-spin')} />
+      <span>{view.text}</span>
+    </button>
   )
 }
 
@@ -202,7 +234,10 @@ export function Layout() {
           <button type="button" onClick={() => setMobileOpen(true)} className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100" aria-label="Open menu">
             <Menu className="size-5" />
           </button>
-          <span className="text-sm font-semibold text-navy-900">Life Maintenance</span>
+          <span className="flex items-center gap-2 text-sm font-semibold text-navy-900">
+            Life Maintenance
+            <SyncBadge compact />
+          </span>
           <Link to="/reminders" className="relative rounded-md p-1.5 text-slate-600 hover:bg-slate-100" aria-label="Reminders">
             <Bell className="size-5" />
             {attention > 0 && <span className="absolute right-1 top-1 size-2 rounded-full bg-rose-500" />}

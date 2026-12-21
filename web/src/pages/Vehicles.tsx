@@ -1,3 +1,5 @@
+import { ExportMenu } from '../components/ExportMenu'
+import { exportFuelLogs, exportMaintenance, exportVehicleDocuments, exportVehicles } from '../lib/export'
 import { Bike, Car, FileCheck2, Fuel, Gauge, Pencil, Plus, RefreshCw, Trash2, Wrench } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -26,9 +28,21 @@ export function Vehicles() {
   const close = () => setDialog(null)
 
   const addVehicleButton = (
-    <Button icon={Plus} onClick={() => setDialog({ kind: 'vehicle' })}>
-      Add vehicle
-    </Button>
+    <>
+      {data.vehicles.length > 0 && (
+        <ExportMenu
+          options={[
+            { label: 'Vehicles', hint: `${data.vehicles.length}`, run: () => exportVehicles(data, today) },
+            { label: 'Fuel log', hint: `${data.fuelLogs.length}`, run: () => exportFuelLogs(data, today) },
+            { label: 'Service history', hint: `${data.maintenance.length}`, run: () => exportMaintenance(data, today) },
+            { label: 'Documents', hint: `${data.vehicleDocuments.length}`, run: () => exportVehicleDocuments(data, today) },
+          ]}
+        />
+      )}
+      <Button icon={Plus} onClick={() => setDialog({ kind: 'vehicle' })}>
+        Add vehicle
+      </Button>
+    </>
   )
 
   if (!vehicle)

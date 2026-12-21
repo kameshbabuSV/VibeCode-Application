@@ -10,8 +10,7 @@ export function Login() {
   const { mode, ready, session, needsPassword, signIn } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const state = location.state as { from?: string; notice?: string; email?: string } | null
-  const from = state?.from ?? '/'
+  const state = location.state as { notice?: string; email?: string } | null
   const [email, setEmail] = useState(state?.email ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -20,7 +19,8 @@ export function Login() {
 
   if (!ready) return null
   if (session && needsPassword) return <Navigate to="/signup" replace />
-  if (session) return <Navigate to={from} replace />
+  // Signing in always opens the dashboard (not the page that was open before).
+  if (session) return <Navigate to="/" replace />
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -30,7 +30,7 @@ export function Login() {
     const err = await signIn(email, password)
     setBusy(false)
     if (err) return setError(err)
-    navigate(from, { replace: true })
+    navigate('/', { replace: true })
   }
 
   return (

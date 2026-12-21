@@ -43,16 +43,50 @@ In Development the API applies migrations on start-up. Then open:
 
 Web app: copy `web/.env.example` to `web/.env.local` and fill in the URL and publishable key.
 
-## Endpoints (so far)
+## Endpoints
 
 | Area | Routes |
 |---|---|
-| Account | `GET /api/me`, `POST /api/account/setup`, `POST/PUT/DELETE /api/profiles`, `PUT /api/household`, `PUT /api/settings` |
-| Bills | `GET/POST /api/bills`, `GET/PUT/DELETE /api/bills/{id}`, `PATCH /api/bills/{id}/ownership`, `PATCH /api/occurrences/{id}` |
-| Payments | `GET/POST /api/payments` (append-only) |
-| Subscriptions | `GET/POST /api/subscriptions`, `PUT/DELETE /api/subscriptions/{id}`, `PATCH …/ownership`, `POST …/renew` |
+| Data (all modules) | `GET /api/data` — everything on the login · `POST /api/sync` — apply a batch of changes |
+| Receipts | `POST /api/receipts` (multipart, JPG/PNG/WebP/PDF ≤ 5 MB), `GET /api/receipts/link?path=` (5-minute signed link), `DELETE /api/receipts?path=` |
 
-Vehicles, savings and reminders tables already exist in the schema. Their endpoints come next.
+### How sync works
+
+The web app keeps working on its own copy of the data (fast, and usable offline) and sends what changed.
+After each edit it compares its data with the last copy the server confirmed and posts the difference:
+
+```json
+{ "bills": { "upsert": [ { "id": "b_x1", "name": "Rent", ... } ], "delete": [ "b_old" ] },
+  "settings": { ... }, "household": { ... }, "removeHousehold": false, "account": { "configured": true } }
+```
+
+- Records use the web app's own ids, so the same batch sent twice (a retry) changes nothing.
+- Every table is keyed by `(account_id, id)` and filtered to the signed-in login: another login's ids are never found.
+- One batch is one transaction: if any value is invalid (e.g. an unknown category), nothing is saved and the API returns 400.
+- Payments are append-only: once saved, only their receipt can be attached or removed.
+- Other devices pick up changes when the app is opened, comes back into view, or once a minute while open.
+- Conflicts: if two devices edit the same record, the last save wins.
+
+Business rules (bill due dates, SIP completion, UPI categorisation) run in the web app, which works offline.
+
+## Receipt storage
+
+Receipts go to a **private** Supabase Storage bucket, `receipts`, under `{accountId}/…`. The API creates the bucket
+on start-up. It needs the project's **secret key** (Project Settings → API Keys → `sb_secret_…`), kept in user-secrets only:
+
+```bash
+dotnet user-secrets set "Supabase:SecretKey" "sb_secret_..."
+```
+
+`/api/health` reports `"receipts": true` once it's set. The secret key must never go in the web app or in Git.
+
+## Tests
+
+```bash
+cd api
+dotnet test                      # API and sync tests on an in-memory database
+LM_PG_TESTS=1 dotnet test        # also against the real database (a throwaway login, deleted afterwards)
+```
 
 ## Migrations
 

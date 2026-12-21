@@ -29,34 +29,6 @@ public class RecurrenceTests
         Assert.Empty(Recurrence.DatesBetween(Frequency.OneTime, D("2026-01-05"), null, null, D("2026-02-01"), D("2026-12-31")));
     }
 
-    [Fact]
-    public void Sync_keeps_paid_and_past_occurrences_and_regenerates_the_rest()
-    {
-        var today = D("2026-03-10");
-        var bill = new Bill { Frequency = Frequency.Monthly, StartDate = D("2026-01-05"), Amount = 500, AmountType = AmountType.Fixed };
-        var past = new BillOccurrence { BillId = bill.Id, DueDate = D("2026-03-05"), AmountDue = 400 };
-        var paidFuture = new BillOccurrence { BillId = bill.Id, DueDate = D("2026-04-05"), AmountDue = 400 };
-        var openFuture = new BillOccurrence { BillId = bill.Id, DueDate = D("2026-05-05"), AmountDue = 400 };
-
-        var (add, remove) = OccurrenceSync.Sync(bill, [past, paidFuture, openFuture], new HashSet<Guid> { paidFuture.Id }, today, isNew: false);
-
-        Assert.Empty(remove);                      // the open May row is reused, not deleted
-        Assert.Equal(500, openFuture.AmountDue);   // ...and picks up the new amount
-        Assert.Equal(400, paidFuture.AmountDue);   // paid rows are never touched
-        Assert.DoesNotContain(add, o => o.DueDate == D("2026-04-05") || o.DueDate == D("2026-05-05"));
-        Assert.Contains(add, o => o.DueDate == D("2026-06-05"));
-        Assert.All(add, o => Assert.True(o.DueDate >= today && o.DueDate <= today.AddDays(OccurrenceSync.FutureDays)));
-    }
-
-    [Fact]
-    public void Paused_bill_drops_open_future_occurrences()
-    {
-        var bill = new Bill { Frequency = Frequency.Monthly, StartDate = D("2026-01-05"), Amount = 500, Status = BillStatus.Paused };
-        var open = new BillOccurrence { BillId = bill.Id, DueDate = D("2026-05-05") };
-        var (add, remove) = OccurrenceSync.Sync(bill, [open], new HashSet<Guid>(), D("2026-03-10"), isNew: false);
-        Assert.Empty(add);
-        Assert.Equal([open], remove);
-    }
 
     [Theory]
     [InlineData(Frequency.HalfYearly, "half-yearly")]
@@ -66,6 +38,8 @@ public class RecurrenceTests
         Assert.Equal(text, EnumText.Format(f));
         Assert.Equal(f, EnumText.Parse<Frequency>(text));
         Assert.Equal("credit-card", EnumText.Format(BillCategory.CreditCard));
+        Assert.Equal("needs-review", EnumText.Format(ReviewStatus.NeedsReview));
+        Assert.Equal("user-mapping", EnumText.Format(CategorySource.UserMapping));
         Assert.Equal("INR", EnumText.Format(CurrencyCode.INR));
     }
 }

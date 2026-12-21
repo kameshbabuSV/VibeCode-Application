@@ -1,8 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using LifeMaintenance.Core;
 
-namespace LifeMaintenance.Api;
+namespace LifeMaintenance.Core;
 
 /// <summary>Writes enums as the web app spells them ("half-yearly", "credit-card", "INR").</summary>
 public class EnumTextJsonConverterFactory : JsonConverterFactory

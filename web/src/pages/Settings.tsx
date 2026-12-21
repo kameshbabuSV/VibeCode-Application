@@ -1,3 +1,5 @@
+import { ExportMenu } from '../components/ExportMenu'
+import { downloadFile, exportBills, exportFuelLogs, exportMaintenance, exportPayments, exportSavingsGoals, exportSavingsTransactions, exportSubscriptions, exportUpiTransactions, exportVehicles } from '../lib/export'
 import { Bell, Check, Database, Download, KeyRound, LayoutDashboard, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { AvatarPicker, type AvatarDraft } from '../components/AvatarPicker'
@@ -190,15 +192,7 @@ export function Settings() {
   const [threshold, setThreshold] = useState<number | ''>(s.importantThreshold)
   const [confirmReset, setConfirmReset] = useState(false)
 
-  const exportData = () => {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `life-maintenance-export-${new Date().toISOString().slice(0, 10)}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
+  const exportData = () => downloadFile(`life-maintenance-backup-${today}.json`, JSON.stringify(data, null, 2), 'application/json')
 
   return (
     <>
@@ -276,12 +270,26 @@ export function Settings() {
         <Card className="lg:col-span-2">
           <CardHeader title="Your data" icon={Database} />
           <div className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-slate-600">Download everything you can see as JSON, or reset the demo to its starting state.</p>
+            <p className="text-sm text-slate-600">Download a full backup (JSON) or any list as a spreadsheet (CSV). Each page also has its own Export button.</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" icon={Download} onClick={exportData}>
-                Export data
+                Full backup (JSON)
               </Button>
-              {confirmReset ? (
+              <ExportMenu
+                label="CSV"
+                options={[
+                  { label: 'Bills', run: () => exportBills(data, today) },
+                  { label: 'All payments', run: () => exportPayments(data, today) },
+                  { label: 'Subscriptions', run: () => exportSubscriptions(data, today) },
+                  { label: 'UPI payments', run: () => exportUpiTransactions(data, today) },
+                  { label: 'Vehicles', run: () => exportVehicles(data, today) },
+                  { label: 'Fuel log', run: () => exportFuelLogs(data, today) },
+                  { label: 'Service history', run: () => exportMaintenance(data, today) },
+                  { label: 'Savings goals & SIPs', run: () => exportSavingsGoals(data, today) },
+                  { label: 'Savings contributions', run: () => exportSavingsTransactions(data, today) },
+                ]}
+              />
+              {authMode === 'supabase' ? null : confirmReset ? (
                 <>
                   <Button variant="danger" onClick={() => (resetDemo(), setConfirmReset(false), setThreshold(1000))}>
                     Yes, reset demo data

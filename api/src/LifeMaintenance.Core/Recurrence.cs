@@ -50,7 +50,7 @@ public static class Recurrence
     }
 
     public static List<DateOnly> DatesBetween(Bill bill, DateOnly from, DateOnly to) =>
-        DatesBetween(bill.Frequency, bill.StartDate, bill.IntervalDays, bill.EndDate, from, to);
+        DatesBetween(bill.Recurrence.Frequency, bill.Recurrence.StartDate, bill.Recurrence.IntervalDays, bill.Recurrence.EndDate, from, to);
 
     public static DateOnly NextRenewal(DateOnly date, BillingCycle cycle) => AddMonths(date, cycle switch
     {
@@ -59,48 +59,4 @@ public static class Recurrence
         BillingCycle.HalfYearly => 6,
         _ => 12,
     });
-}
-
-/// <summary>Keeps a bill's stored occurrences in line with its rule (port of syncOccurrences in selectors.ts).</summary>
-public static class OccurrenceSync
-{
-    public const int FutureDays = 180;
-
-    /// <summary>
-    /// Past, paid and hand-edited occurrences stay; open future ones are regenerated from the rule.
-    /// Returns the occurrences to add and the ones to delete.
-    /// </summary>
-    public static (List<BillOccurrence> Add, List<BillOccurrence> Remove) Sync(
-        Bill bill, IReadOnlyList<BillOccurrence> existing, ISet<Guid> paidOccurrenceIds, DateOnly today, bool isNew)
-    {
-        bool Keep(BillOccurrence o) => o.DueDate < today || paidOccurrenceIds.Contains(o.Id) || o.IsException;
-        var keep = existing.Where(Keep).ToList();
-        var remove = existing.Where(o => !Keep(o)).ToList();
-        if (bill.Status != BillStatus.Active) return ([], remove);
-
-        var from = isNew ? today.AddDays(-31) : today;
-        var taken = keep.Select(o => o.DueDate).ToHashSet();
-        // Reuse rows whose date still matches so ids (and any links to them) stay stable.
-        var reusable = remove.ToDictionary(o => o.DueDate);
-        var add = new List<BillOccurrence>();
-        foreach (var d in Recurrence.DatesBetween(bill, from, today.AddDays(FutureDays)))
-        {
-            if (taken.Contains(d)) continue;
-            if (reusable.Remove(d, out var same))
-            {
-                same.AmountDue = bill.Amount;
-                same.Estimated = bill.AmountType == AmountType.Variable;
-                continue;
-            }
-            add.Add(new BillOccurrence
-            {
-                AccountId = bill.AccountId,
-                BillId = bill.Id,
-                DueDate = d,
-                AmountDue = bill.Amount,
-                Estimated = bill.AmountType == AmountType.Variable,
-            });
-        }
-        return (add, reusable.Values.ToList());
-    }
 }

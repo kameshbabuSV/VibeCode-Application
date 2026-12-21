@@ -27,3 +27,9 @@ public enum SavingsTransactionType { Contribution, Withdrawal }
 public enum ReminderResolutionKind { Completed, Dismissed }
 public enum DashboardScope { Mine, All }
 public enum EmailDigest { Off, Daily, Weekly }
+public enum MemberStatus { Active }
+public enum Direction { Debit, Credit }
+public enum UpiCategory { Food, Groceries, Pharmacy, Fuel, Shopping, Bills, Healthcare, Entertainment, Household, Personal, Transfers, Uncategorized }
+public enum CategorySource { Manual, UserMapping, DefaultRule, Unresolved }
+public enum ReviewStatus { NeedsReview, Confirmed, Excluded }
+public enum UpiSourceType { Csv, Pdf, Manual }

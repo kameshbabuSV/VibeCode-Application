@@ -151,6 +151,15 @@ export interface Subscription extends Ownership {
   createdOn: ISODate
 }
 
+/** A receipt file in private storage (uploaded through the API). */
+export interface ReceiptFile {
+  /** Storage path, "{accountId}/{yyyy-MM}/{id}.ext". */
+  path: string
+  fileName: string
+  contentType: string
+  size: number
+}
+
 /** Append-only payment event. Never edited in place. */
 export interface Payment {
   id: Id
@@ -163,6 +172,8 @@ export interface Payment {
   paidByUserId: Id
   note?: string
   recordedAt: string
+  /** Photo or PDF of the receipt, if one was attached. */
+  receipt?: ReceiptFile
 }
 
 export type FuelType = 'petrol' | 'diesel' | 'cng' | 'electric' | 'hybrid'
@@ -281,6 +292,72 @@ export interface Settings {
   dashboardScope?: DashboardScope
 }
 
+// ---- UPI payments (spec: "UPI Expense Tracker — Automatic Categorisation" v1.0) ----
+
+export type UpiCategory =
+  | 'food'
+  | 'groceries'
+  | 'pharmacy'
+  | 'fuel'
+  | 'shopping'
+  | 'bills'
+  | 'healthcare'
+  | 'entertainment'
+  | 'household'
+  | 'personal'
+  | 'transfers'
+  | 'uncategorized'
+
+/** Where a transaction's category came from. */
+export type CategorySource = 'manual' | 'user-mapping' | 'default-rule' | 'unresolved'
+/** Only confirmed (and included) rows count towards totals. */
+export type ReviewStatus = 'needs-review' | 'confirmed' | 'excluded'
+
+export interface UpiTransaction {
+  id: Id
+  /** Date of payment (time kept separately when the statement has it). */
+  date: ISODate
+  time?: string
+  /** Original recipient / statement narration, never altered. */
+  merchantRaw: string
+  /** Cleaned merchant key used for matching. */
+  merchantNormalised: string
+  upiReference?: string
+  accountLabel?: string
+  amount: number
+  direction: 'debit' | 'credit'
+  category: UpiCategory
+  categorySource: CategorySource
+  /** Why this category was suggested, e.g. 'Keyword "SWIGGY"'. */
+  categoryReason?: string
+  reviewStatus: ReviewStatus
+  importBatchId?: Id
+  sourceType: 'csv' | 'pdf' | 'manual'
+  /** The profile whose spending this is (defaults to whoever imported it). */
+  paidByUserId: Id
+  note?: string
+  createdAt: string
+}
+
+/** A remembered merchant → category rule, shared by the household. */
+export interface MerchantMapping {
+  id: Id
+  merchantKey: string
+  category: UpiCategory
+  isActive: boolean
+  createdByUserId: Id
+  createdAt: string
+  updatedAt: string
+}
+
+export interface UpiImportBatch {
+  id: Id
+  fileName: string
+  importedAt: string
+  importedByUserId: Id
+  rowCount: number
+}
+
 export interface AppData {
   version: number
   account: Account
@@ -301,4 +378,7 @@ export interface AppData {
   /** Completed / dismissed state for derived reminders, keyed by reminder id. */
   reminderResolutions: Record<Id, ReminderResolution>
   settings: Settings
+  upiTransactions: UpiTransaction[]
+  merchantMappings: MerchantMapping[]
+  upiImports: UpiImportBatch[]
 }

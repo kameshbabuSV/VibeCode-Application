@@ -1,3 +1,5 @@
+import { ExportMenu } from '../components/ExportMenu'
+import { exportSavingsGoals, exportSavingsTransactions } from '../lib/export'
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, LineChart, Pause, Pencil, PiggyBank, Play, Plus, RotateCcw, Square, Target, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -67,6 +69,14 @@ export function Savings() {
 
   const actions = (
     <>
+      {data.savingsGoals.length > 0 && (
+        <ExportMenu
+          options={[
+            { label: 'Goals & SIPs', hint: `${data.savingsGoals.length}`, run: () => exportSavingsGoals(data, today) },
+            { label: 'Contributions', hint: `${data.savingsTransactions.length}`, run: () => exportSavingsTransactions(data, today) },
+          ]}
+        />
+      )}
       <Button variant="secondary" icon={LineChart} onClick={() => setEditing({ kind: 'sip' })}>
         Add SIP
       </Button>

@@ -4,13 +4,11 @@ namespace LifeMaintenance.Core.Entities;
 /// Owner = whose item it is (can delete / transfer it); Responsible = who pays or handles it.
 /// Everything on a login is visible to every profile; there are no private records.
 /// </summary>
-public abstract class OwnedItem : IAccountScoped
+public abstract class OwnedItem : Record
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid AccountId { get; set; }
-    public Guid CreatedByProfileId { get; set; }
-    public Guid OwnerProfileId { get; set; }
-    public Guid ResponsibleProfileId { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public string OwnerUserId { get; set; } = "";
+    public string ResponsibleUserId { get; set; } = "";
 }
 
 public class Bill : OwnedItem
@@ -20,26 +18,29 @@ public class Bill : OwnedItem
     public AmountType AmountType { get; set; }
     /// <summary>Fixed amount, or the expected amount for variable bills.</summary>
     public decimal Amount { get; set; }
-    public Frequency Frequency { get; set; }
-    public DateOnly StartDate { get; set; }
-    public int? IntervalDays { get; set; }
-    public DateOnly? EndDate { get; set; }
+    public RecurrenceRule Recurrence { get; set; } = new();
     public PaymentMethod? PaymentMethod { get; set; }
     public int[] ReminderDaysBefore { get; set; } = [];
     public Priority Priority { get; set; } = Priority.Normal;
     public string? Notes { get; set; }
     public BillStatus Status { get; set; } = BillStatus.Active;
     public DateOnly CreatedOn { get; set; }
+}
 
-    public List<BillOccurrence> Occurrences { get; set; } = [];
+public class RecurrenceRule
+{
+    public Frequency Frequency { get; set; }
+    /// <summary>First due date; for monthly-style rules, its day-of-month is the anchor.</summary>
+    public DateOnly StartDate { get; set; }
+    /// <summary>Only for frequency "custom": repeat every N days.</summary>
+    public int? IntervalDays { get; set; }
+    public DateOnly? EndDate { get; set; }
 }
 
 /// <summary>A single billing period. Changes to one occurrence don't touch the others.</summary>
-public class BillOccurrence : IAccountScoped
+public class BillOccurrence : Record
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid AccountId { get; set; }
-    public Guid BillId { get; set; }
+    public string BillId { get; set; } = "";
     public DateOnly DueDate { get; set; }
     public decimal AmountDue { get; set; }
     public bool Estimated { get; set; }
@@ -58,33 +59,39 @@ public class Subscription : OwnedItem
     public SubscriptionStatus Status { get; set; } = SubscriptionStatus.Active;
     public DateOnly? TrialEndsOn { get; set; }
     public int[] ReminderDaysBefore { get; set; } = [];
+    public List<PricePoint> PriceHistory { get; set; } = [];
     public string? Notes { get; set; }
     public DateOnly CreatedOn { get; set; }
-    public List<SubscriptionPrice> PriceHistory { get; set; } = [];
 }
 
-public class SubscriptionPrice
+public class PricePoint
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid SubscriptionId { get; set; }
     public DateOnly EffectiveOn { get; set; }
     public decimal Price { get; set; }
 }
 
-/// <summary>Append-only payment event. Never edited in place.</summary>
-public class Payment : IAccountScoped
+/// <summary>Append-only payment event. Never edited in place (only its receipt can be attached later).</summary>
+public class Payment : Record
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid AccountId { get; set; }
     public PaymentItemKind ItemKind { get; set; }
-    public Guid ItemId { get; set; }
-    public Guid? OccurrenceId { get; set; }
+    public string ItemId { get; set; } = "";
+    public string? OccurrenceId { get; set; }
     public decimal Amount { get; set; }
     public DateOnly PaidOn { get; set; }
     public PaymentMethod? Method { get; set; }
-    public Guid PaidByProfileId { get; set; }
+    public string PaidByUserId { get; set; } = "";
     public string? Note { get; set; }
-    public DateTimeOffset RecordedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset RecordedAt { get; set; }
+    public ReceiptFile? Receipt { get; set; }
+}
+
+/// <summary>A receipt in private Supabase Storage.</summary>
+public class ReceiptFile
+{
+    public string Path { get; set; } = "";
+    public string FileName { get; set; } = "";
+    public string ContentType { get; set; } = "";
+    public long Size { get; set; }
 }
 
 public class Vehicle : OwnedItem
@@ -95,51 +102,43 @@ public class Vehicle : OwnedItem
     public string MakeModel { get; set; } = "";
     public DateOnly PurchaseDate { get; set; }
     public FuelType FuelType { get; set; }
-    public int Odometer { get; set; }
+    public decimal Odometer { get; set; }
 }
 
-public class FuelLog : IAccountScoped
+public class FuelLog : Record
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid AccountId { get; set; }
-    public Guid VehicleId { get; set; }
+    public string VehicleId { get; set; } = "";
     public DateOnly Date { get; set; }
     public decimal Litres { get; set; }
     public decimal TotalCost { get; set; }
-    public int Odometer { get; set; }
+    public decimal Odometer { get; set; }
     public string? Station { get; set; }
     public bool FullTank { get; set; }
-    public Guid? PaidByProfileId { get; set; }
+    public string? PaidByUserId { get; set; }
 }
 
-public class MaintenanceRecord : IAccountScoped
+public class MaintenanceRecord : Record
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid AccountId { get; set; }
-    public Guid VehicleId { get; set; }
+    public string VehicleId { get; set; } = "";
     public MaintenanceType Type { get; set; }
     public string Title { get; set; } = "";
     public DateOnly Date { get; set; }
-    public int Odometer { get; set; }
+    public decimal Odometer { get; set; }
     public decimal Cost { get; set; }
     public string? ServiceCentre { get; set; }
     public string? Notes { get; set; }
     public DateOnly? NextDueDate { get; set; }
-    public int? NextDueOdometer { get; set; }
-    public Guid? PaidByProfileId { get; set; }
+    public decimal? NextDueOdometer { get; set; }
+    public string? PaidByUserId { get; set; }
 }
 
-public class VehicleDocument : IAccountScoped
+public class VehicleDocument : Record
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid AccountId { get; set; }
-    public Guid VehicleId { get; set; }
+    public string VehicleId { get; set; } = "";
     public VehicleDocumentType Type { get; set; }
     public string Label { get; set; } = "";
     public DateOnly ExpiresOn { get; set; }
     public string? Reference { get; set; }
-    /// <summary>Path of the uploaded file in Supabase Storage, once uploads exist.</summary>
-    public string? FilePath { get; set; }
 }
 
 public class SavingsGoal : OwnedItem
@@ -159,32 +158,69 @@ public class SavingsGoal : OwnedItem
     public DateOnly? ValueUpdatedOn { get; set; }
 }
 
-public class SavingsTransaction : IAccountScoped
+public class SavingsTransaction : Record
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid AccountId { get; set; }
-    public Guid GoalId { get; set; }
+    public string GoalId { get; set; } = "";
     public SavingsTransactionType Type { get; set; }
     public decimal Amount { get; set; }
     public DateOnly Date { get; set; }
-    public Guid ByProfileId { get; set; }
+    public string ByUserId { get; set; } = "";
     public string? Note { get; set; }
 }
 
-public class CustomReminder : IAccountScoped
+public class CustomReminder : Record
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid AccountId { get; set; }
     public string Title { get; set; } = "";
     public DateOnly Date { get; set; }
     public string? Notes { get; set; }
-    public Guid OwnerProfileId { get; set; }
+    public string OwnerUserId { get; set; } = "";
 }
 
-/// <summary>Completed / dismissed state for a derived reminder (keyed by the reminder's id string).</summary>
-public class ReminderResolution : IAccountScoped
+/// <summary>Completed / dismissed state for a derived reminder. Id is the reminder's key, e.g. "bill:b_rent_2026-12-05".</summary>
+public class ReminderResolution : Record
 {
-    public Guid AccountId { get; set; }
-    public string ReminderKey { get; set; } = "";
     public ReminderResolutionKind Resolution { get; set; }
+}
+
+// ---- UPI payments
+
+public class UpiTransaction : Record
+{
+    public DateOnly Date { get; set; }
+    public string? Time { get; set; }
+    /// <summary>The statement's original narration, never altered.</summary>
+    public string MerchantRaw { get; set; } = "";
+    public string MerchantNormalised { get; set; } = "";
+    public string? UpiReference { get; set; }
+    public string? AccountLabel { get; set; }
+    public decimal Amount { get; set; }
+    public Direction Direction { get; set; }
+    public UpiCategory Category { get; set; }
+    public CategorySource CategorySource { get; set; }
+    public string? CategoryReason { get; set; }
+    public ReviewStatus ReviewStatus { get; set; }
+    public string? ImportBatchId { get; set; }
+    public UpiSourceType SourceType { get; set; }
+    public string PaidByUserId { get; set; } = "";
+    public string? Note { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>A remembered merchant → category rule, shared by the household.</summary>
+public class MerchantMapping : Record
+{
+    public string MerchantKey { get; set; } = "";
+    public UpiCategory Category { get; set; }
+    public bool IsActive { get; set; } = true;
+    public string CreatedByUserId { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public class UpiImportBatch : Record
+{
+    public string FileName { get; set; } = "";
+    public DateTimeOffset ImportedAt { get; set; }
+    public string ImportedByUserId { get; set; } = "";
+    public int RowCount { get; set; }
 }

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createEmptyData, createMockData, DATA_VERSION } from '../data/mock'
 import { todayISO } from '../lib/dates'
 import { newId } from '../lib/format'
@@ -7,6 +7,10 @@ import { nextRenewal } from '../lib/recurrence'
 import { syncOccurrences } from '../lib/selectors'
 import { Navigate } from 'react-router-dom'
 import { useAuth } from './Auth'
+import { apiAvailable, ApiError } from '../lib/api'
+import { deleteReceipt } from '../lib/receipts'
+import { fetchData, pushChanges } from './sync'
+import { diff, mergeDeviceData } from './syncDiff'
 import type {
   AppData,
   CurrencyCode,
@@ -31,6 +35,11 @@ import type {
   Subscription,
   SubscriptionStatus,
   User,
+  ReceiptFile,
+  UpiCategory,
+  UpiTransaction,
+  MerchantMapping,
+  ReviewStatus,
 } from '../types'
 
 // The mock store stands in for the ASP.NET Core API. Each action maps to an
@@ -67,10 +76,26 @@ export interface PaymentInput {
   note?: string
   /** For variable bills: the actual billed amount for this period. */
   actualAmount?: number
+  receipt?: ReceiptFile
+}
+
+/** A UPI row ready to save (from an import preview or the manual form). */
+export type UpiTransactionInput = Omit<UpiTransaction, 'id' | 'createdAt' | 'importBatchId'>
+
+/** Where this device's data stands against the server. "local" = demo sign-in, nothing is synced. */
+export type SyncStatus = 'local' | 'synced' | 'saving' | 'offline' | 'error'
+
+export interface SyncInfo {
+  status: SyncStatus
+  /** Why the last save failed, for "error". */
+  message?: string
+  /** Try to save / refresh now. */
+  retry(): void
 }
 
 interface Store {
   today: ISODate
+  sync: SyncInfo
   /** The account's full dataset. */
   raw: AppData
   /** Same as `raw`: every profile on a login sees everything in the household. */
@@ -83,7 +108,20 @@ interface Store {
   setSubscriptionStatus(id: Id, status: SubscriptionStatus): void
   /** Permanently removes a subscription and its renewal history. */
   deleteSubscription(id: Id): void
-  markRenewed(id: Id, payment: { paidOn: ISODate; amount: number; method?: PaymentMethod }): void
+  markRenewed(id: Id, payment: { paidOn: ISODate; amount: number; method?: PaymentMethod; receipt?: ReceiptFile }): void
+  /** Attaches (or with null, detaches) a receipt on an existing payment. The payment itself never changes. */
+  setPaymentReceipt(paymentId: Id, receipt: ReceiptFile | null): void
+  // ---- UPI payments
+  /** Saves confirmed rows from a statement import as one batch. Returns how many were saved. */
+  importUpiTransactions(fileName: string, rows: UpiTransactionInput[]): number
+  addUpiTransaction(input: UpiTransactionInput): void
+  /** Changing the category marks it as chosen by the user. */
+  updateUpiTransactions(ids: Id[], patch: { category?: UpiCategory; reviewStatus?: ReviewStatus; note?: string }): void
+  deleteUpiTransactions(ids: Id[]): void
+  /** Remembers merchant → category for future imports, and applies it to rows of that merchant still waiting for review. */
+  rememberMerchant(merchantKey: string, category: UpiCategory): void
+  updateMerchantMapping(id: Id, patch: Partial<Pick<MerchantMapping, 'category' | 'isActive'>>): void
+  deleteMerchantMapping(id: Id): void
   /** Records a contribution or withdrawal. A goal that reaches its target is marked completed. */
   addSavingsTransaction(tx: Omit<SavingsTransaction, 'id'>): void
   /** Creates or edits a goal. `initialSaved` (new goals only) is recorded as an opening contribution. */
@@ -126,33 +164,180 @@ interface Store {
 
 const StoreContext = createContext<Store | null>(null)
 
-function load(today: ISODate, accountId: Id, email: string, seed: 'demo' | 'empty'): AppData {
+/** This device's saved copy of the account's data, if any. */
+function readCache(accountId: Id): AppData | null {
   try {
     const raw = localStorage.getItem(storageKey(accountId))
     if (raw) {
       const parsed = JSON.parse(raw) as AppData
-      if (parsed.version === DATA_VERSION) return parsed
+      if (parsed.version === DATA_VERSION)
+        // Collections added after this data was saved start empty (no reset needed).
+        return { ...parsed, upiTransactions: parsed.upiTransactions ?? [], merchantMappings: parsed.merchantMappings ?? [], upiImports: parsed.upiImports ?? [] }
     }
   } catch {
-    // corrupt storage — fall through to fresh data
+    // corrupt storage — treat as no copy
   }
-  return seed === 'demo' ? createMockData(today) : createEmptyData(email)
+  return null
 }
+
+// The last copy of the data the server confirmed. Comparing it with the current data gives the
+// changes still to send, so edits made offline (even across a reload) are sent when back online.
+const baseKey = (accountId: Id) => `life-maintenance:synced:${accountId}`
+
+function readBase(accountId: Id): AppData | null {
+  try {
+    const raw = localStorage.getItem(baseKey(accountId))
+    return raw ? (JSON.parse(raw) as AppData) : null
+  } catch {
+    return null
+  }
+}
+
+/** How often an open app checks the server for changes made on other devices. */
+const REFRESH_MS = 60_000
+const RETRY_MS = 15_000
 
 /** Holds the signed-in account's data. Re-mount it (via `key`) when the account changes. */
 export function AppStoreProvider({ children }: { children: ReactNode }) {
-  const { session } = useAuth()
+  const { session, mode } = useAuth()
   const accountId = session?.accountId ?? 'signed-out'
   const email = session?.email ?? ''
   const seed = session?.seed ?? 'empty'
+  // Real sign-ins keep their data on the server; the demo sign-in keeps it in this browser only.
+  const remote = mode === 'supabase' && apiAvailable && !!session
   const [today] = useState(todayISO)
-  const [raw, setRaw] = useState<AppData>(() => load(today, accountId, email, seed))
+  const [raw, setRawState] = useState<AppData | null>(() => {
+    const cached = readCache(accountId)
+    if (remote) return cached
+    return cached ?? (seed === 'demo' ? createMockData(today) : createEmptyData(email))
+  })
+  const [syncState, setSyncState] = useState<{ status: SyncStatus; message?: string }>({ status: remote ? 'synced' : 'local' })
+  const [loadError, setLoadError] = useState('')
+
+  /** Actions update the data with a function of the current data (or replace it). */
+  const setRaw = useCallback((next: AppData | ((s: AppData) => AppData)) => {
+    setRawState((s) => (typeof next === 'function' ? (s ? next(s) : s) : next))
+  }, [])
 
   useEffect(() => {
-    if (session) localStorage.setItem(storageKey(accountId), JSON.stringify(raw))
+    if (session && raw) localStorage.setItem(storageKey(accountId), JSON.stringify(raw))
   }, [raw, session, accountId])
 
+  // ---- sync with the server (real sign-ins only)
+  // Latest data for the sync callbacks (which run from timers and events, outside render).
+  const rawRef = useRef(raw)
+  useLayoutEffect(() => {
+    rawRef.current = raw
+  }, [raw])
+  const replaceData = (data: AppData) => {
+    rawRef.current = data
+    setRawState(data)
+  }
+  const baseRef = useRef<AppData | null>(remote ? readBase(accountId) : null)
+  const busy = useRef(false)
+  // Lets syncNow schedule itself again from a timer.
+  const again = useRef<() => Promise<void>>(async () => {})
+  const timer = useRef<number | undefined>(undefined)
+
+  const setBase = useCallback(
+    (data: AppData) => {
+      baseRef.current = data
+      localStorage.setItem(baseKey(accountId), JSON.stringify(data))
+    },
+    [accountId],
+  )
+
+  const failed = useCallback((e: unknown) => {
+    const status = e instanceof ApiError ? e.status : 0
+    // No connection, server down, or signed-out token: keep the changes and try again later.
+    if (status === 0 || status === 401 || status === 408 || status === 429 || status >= 500) setSyncState({ status: 'offline' })
+    else setSyncState({ status: 'error', message: e instanceof Error ? e.message : 'The server refused the change.' })
+  }, [])
+
+  const syncNow = useCallback(async () => {
+    if (!remote || busy.current) return
+    busy.current = true
+    window.clearTimeout(timer.current)
+    try {
+      // 1. Send this device's changes first, so a refresh never overwrites them.
+      const local = rawRef.current
+      const base = baseRef.current
+      if (local && base) {
+        const changes = diff(base, local)
+        if (changes) {
+          setSyncState({ status: 'saving' })
+          await pushChanges(changes)
+          setBase(local)
+        }
+      }
+      // 2. Fetch the server's copy (changes from other devices).
+      const before = rawRef.current
+      const server = await fetchData(before?.currentUserId)
+      if (rawRef.current !== before) {
+        // Edited while we were fetching: send that first, then refresh again.
+        timer.current = window.setTimeout(() => void again.current(), 500)
+        return
+      }
+      if (before && !baseRef.current) {
+        // First sync on this device: bring over anything it holds that the server doesn't.
+        const merged = mergeDeviceData(server, before)
+        setBase(server)
+        replaceData(merged)
+        if (merged !== server) timer.current = window.setTimeout(() => void again.current(), 0)
+      } else {
+        setBase(server)
+        replaceData(server)
+      }
+      setLoadError('')
+      setSyncState({ status: 'synced' })
+    } catch (e) {
+      failed(e)
+      if (!rawRef.current) setLoadError(e instanceof Error ? e.message : "Couldn't load your data.")
+      timer.current = window.setTimeout(() => void again.current(), RETRY_MS)
+    } finally {
+      busy.current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- replaceData only touches a ref and a state setter
+  }, [remote, setBase, failed])
+  useEffect(() => {
+    again.current = syncNow
+  }, [syncNow])
+
+  // Load on start, refresh when the app comes back into view or online, and every minute while open.
+  useEffect(() => {
+    if (!remote) return
+    void syncNow()
+    const wake = () => document.visibilityState === 'visible' && void syncNow()
+    const tick = window.setInterval(wake, REFRESH_MS)
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('online', wake)
+    window.addEventListener('focus', wake)
+    return () => {
+      window.clearInterval(tick)
+      window.clearTimeout(timer.current)
+      document.removeEventListener('visibilitychange', wake)
+      window.removeEventListener('online', wake)
+      window.removeEventListener('focus', wake)
+    }
+  }, [remote, syncNow])
+
+  // Save shortly after each change (a burst of edits goes as one batch).
+  useEffect(() => {
+    if (!remote || !raw || !baseRef.current || raw === baseRef.current) return
+    const t = window.setTimeout(() => void syncNow(), 600)
+    return () => window.clearTimeout(t)
+  }, [raw, remote, syncNow])
+
   const stamp = () => new Date().toISOString()
+
+  /** Deleting payments (with their bill or subscription) also deletes their receipt files from storage. */
+  const deleteReceiptsOf = useCallback(
+    (keep: (p: Payment) => boolean) => {
+      if (!remote) return
+      for (const p of rawRef.current?.payments ?? []) if (p.receipt && !keep(p)) void deleteReceipt(p.receipt).catch(() => undefined)
+    },
+    [remote],
+  )
 
   const saveBill = useCallback(
     (input: BillInput, id?: Id) => {
@@ -172,7 +357,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       })
       return billId
     },
-    [today],
+    [setRaw, today],
   )
 
   const setBillStatus = useCallback(
@@ -189,7 +374,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         }
       })
     },
-    [today],
+    [setRaw, today],
   )
 
   const recordPayment = useCallback((input: PaymentInput) => {
@@ -207,6 +392,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         paidByUserId: input.paidByUserId,
         note: input.note,
         recordedAt: stamp(),
+        receipt: input.receipt,
       }
       const occurrences =
         input.actualAmount !== undefined
@@ -214,7 +400,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           : s.occurrences
       return { ...s, occurrences, payments: [...s.payments, payment] }
     })
-  }, [])
+  }, [setRaw])
 
   const updateOccurrence = useCallback((occurrenceId: Id, change: { amountDue?: number; dueDate?: ISODate }) => {
     setRaw((s) => ({
@@ -225,7 +411,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           : o,
       ),
     }))
-  }, [])
+  }, [setRaw])
 
   const saveSubscription = useCallback(
     (input: SubscriptionInput, id?: Id) => {
@@ -253,23 +439,24 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       })
       return subId
     },
-    [today],
+    [setRaw, today],
   )
 
   const setSubscriptionStatus = useCallback((id: Id, status: SubscriptionStatus) => {
     setRaw((s) => ({ ...s, subscriptions: s.subscriptions.map((x) => (x.id === id ? { ...x, status } : x)) }))
-  }, [])
+  }, [setRaw])
 
   const deleteSubscription = useCallback((id: Id) => {
+    deleteReceiptsOf((p) => !(p.itemKind === 'subscription' && p.itemId === id))
     setRaw((s) => ({
       ...s,
       subscriptions: s.subscriptions.filter((x) => x.id !== id),
       payments: s.payments.filter((p) => !(p.itemKind === 'subscription' && p.itemId === id)),
     }))
-  }, [])
+  }, [setRaw, deleteReceiptsOf])
 
   const markRenewed = useCallback(
-    (id: Id, p: { paidOn: ISODate; amount: number; method?: PaymentMethod }) => {
+    (id: Id, p: { paidOn: ISODate; amount: number; method?: PaymentMethod; receipt?: ReceiptFile }) => {
       setRaw((s) => {
         const sub = s.subscriptions.find((x) => x.id === id)
         if (!sub) return s
@@ -282,6 +469,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           method: p.method,
           paidByUserId: s.currentUserId,
           recordedAt: stamp(),
+          receipt: p.receipt,
         }
         return {
           ...s,
@@ -292,7 +480,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         }
       })
     },
-    [],
+    [setRaw],
   )
 
   const addSavingsTransaction = useCallback((tx: Omit<SavingsTransaction, 'id'>) => {
@@ -309,7 +497,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       })
       return { ...s, savingsTransactions, savingsGoals }
     })
-  }, [])
+  }, [setRaw])
 
   const saveSavingsGoal = useCallback(
     (input: SavingsGoalInput, id?: Id, initialSaved?: number) => {
@@ -326,12 +514,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       })
       return goalId
     },
-    [today],
+    [setRaw, today],
   )
 
   const updateSipValue = useCallback(
     (id: Id, value: number) => setRaw((s) => ({ ...s, savingsGoals: s.savingsGoals.map((g) => (g.id === id ? { ...g, currentValue: value, valueUpdatedOn: today } : g)) })),
-    [today],
+    [setRaw, today],
   )
 
   const saveVehicle = useCallback((input: VehicleInput, id?: Id) => {
@@ -342,14 +530,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       return { ...s, vehicles: [...s.vehicles, { ...input, id: vehicleId, createdByUserId: s.currentUserId }] }
     })
     return vehicleId
-  }, [])
+  }, [setRaw])
 
   const bumpOdometer = (vehicles: Vehicle[], vehicleId: Id, reading: number) =>
     vehicles.map((v) => (v.id === vehicleId && reading > v.odometer ? { ...v, odometer: reading } : v))
 
   const addFuelLog = useCallback((log: Omit<FuelLog, 'id'>) => {
     setRaw((s) => ({ ...s, fuelLogs: [...s.fuelLogs, { ...log, id: newId('f') }], vehicles: bumpOdometer(s.vehicles, log.vehicleId, log.odometer) }))
-  }, [])
+  }, [setRaw])
 
   const addMaintenance = useCallback((record: Omit<MaintenanceRecord, 'id'>) => {
     setRaw((s) => ({
@@ -357,7 +545,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       maintenance: [...s.maintenance, { ...record, id: newId('m') }],
       vehicles: bumpOdometer(s.vehicles, record.vehicleId, record.odometer),
     }))
-  }, [])
+  }, [setRaw])
 
   const saveVehicleDocument = useCallback((doc: Omit<VehicleDocument, 'id'>, id?: Id) => {
     setRaw((s) =>
@@ -365,11 +553,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         ? { ...s, vehicleDocuments: s.vehicleDocuments.map((d) => (d.id === id ? { ...d, ...doc } : d)) }
         : { ...s, vehicleDocuments: [...s.vehicleDocuments, { ...doc, id: newId('d') }] },
     )
-  }, [])
+  }, [setRaw])
 
   const setGoalStatus = useCallback((id: Id, status: SavingsGoalStatus) => {
     setRaw((s) => ({ ...s, savingsGoals: s.savingsGoals.map((g) => (g.id === id ? { ...g, status } : g)) }))
-  }, [])
+  }, [setRaw])
 
   const resolveReminder = useCallback((id: string, resolution: ReminderResolution | null) => {
     setRaw((s) => {
@@ -378,20 +566,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       else delete next[id]
       return { ...s, reminderResolutions: next }
     })
-  }, [])
+  }, [setRaw])
 
   const addCustomReminder = useCallback((r: Omit<CustomReminder, 'id' | 'ownerUserId'>) => {
     setRaw((s) => ({
       ...s,
       customReminders: [...s.customReminders, { ...r, id: newId('c'), ownerUserId: s.currentUserId }],
     }))
-  }, [])
+  }, [setRaw])
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setRaw((s) => ({ ...s, settings: { ...s.settings, ...patch } }))
-  }, [])
+  }, [setRaw])
 
-  const switchUser = useCallback((id: Id) => setRaw((s) => ({ ...s, currentUserId: id })), [])
+  const switchUser = useCallback((id: Id) => setRaw((s) => ({ ...s, currentUserId: id })), [setRaw])
 
   const completeSetup = useCallback(
     (input: AccountSetupInput) => {
@@ -415,7 +603,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         }
       })
     },
-    [today],
+    [setRaw, today],
   )
 
   const addMember = useCallback(
@@ -434,12 +622,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         return { ...s, users: [...s.users, { ...input, id: userId, email: input.email ?? '' }], household }
       })
     },
-    [today],
+    [setRaw, today],
   )
 
   const renameHousehold = useCallback((name: string) => {
     setRaw((s) => (s.household ? { ...s, household: { ...s.household, name } } : s))
-  }, [])
+  }, [setRaw])
 
   const patchOwnership = useCallback((kind: ResponsibleKind, id: Id, patch: Partial<Ownership>) => {
     setRaw((s) => {
@@ -455,19 +643,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           return { ...s, savingsGoals: fix(s.savingsGoals) }
       }
     })
-  }, [])
+  }, [setRaw])
 
   const setResponsible = useCallback((kind: ResponsibleKind, id: Id, userId: Id) => patchOwnership(kind, id, { responsibleUserId: userId }), [patchOwnership])
   const setOwner = useCallback((kind: ResponsibleKind, id: Id, userId: Id) => patchOwnership(kind, id, { ownerUserId: userId }), [patchOwnership])
 
   const deleteBill = useCallback((id: Id) => {
+    deleteReceiptsOf((p) => !(p.itemKind === 'bill' && p.itemId === id))
     setRaw((s) => ({
       ...s,
       bills: s.bills.filter((b) => b.id !== id),
       occurrences: s.occurrences.filter((o) => o.billId !== id),
       payments: s.payments.filter((p) => !(p.itemKind === 'bill' && p.itemId === id)),
     }))
-  }, [])
+  }, [setRaw, deleteReceiptsOf])
 
   const deleteSavingsGoal = useCallback((id: Id) => {
     setRaw((s) => ({
@@ -475,7 +664,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       savingsGoals: s.savingsGoals.filter((g) => g.id !== id),
       savingsTransactions: s.savingsTransactions.filter((t) => t.goalId !== id),
     }))
-  }, [])
+  }, [setRaw])
 
   const deleteVehicle = useCallback((id: Id) => {
     setRaw((s) => ({
@@ -485,12 +674,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       maintenance: s.maintenance.filter((m) => m.vehicleId !== id),
       vehicleDocuments: s.vehicleDocuments.filter((d) => d.vehicleId !== id),
     }))
-  }, [])
+  }, [setRaw])
 
-  const deleteFuelLog = useCallback((id: Id) => setRaw((s) => ({ ...s, fuelLogs: s.fuelLogs.filter((f) => f.id !== id) })), [])
-  const deleteMaintenance = useCallback((id: Id) => setRaw((s) => ({ ...s, maintenance: s.maintenance.filter((m) => m.id !== id) })), [])
-  const deleteVehicleDocument = useCallback((id: Id) => setRaw((s) => ({ ...s, vehicleDocuments: s.vehicleDocuments.filter((d) => d.id !== id) })), [])
-  const deleteCustomReminder = useCallback((id: Id) => setRaw((s) => ({ ...s, customReminders: s.customReminders.filter((c) => c.id !== id) })), [])
+  const deleteFuelLog = useCallback((id: Id) => setRaw((s) => ({ ...s, fuelLogs: s.fuelLogs.filter((f) => f.id !== id) })), [setRaw])
+  const deleteMaintenance = useCallback((id: Id) => setRaw((s) => ({ ...s, maintenance: s.maintenance.filter((m) => m.id !== id) })), [setRaw])
+  const deleteVehicleDocument = useCallback((id: Id) => setRaw((s) => ({ ...s, vehicleDocuments: s.vehicleDocuments.filter((d) => d.id !== id) })), [setRaw])
+  const deleteCustomReminder = useCallback((id: Id) => setRaw((s) => ({ ...s, customReminders: s.customReminders.filter((c) => c.id !== id) })), [setRaw])
 
   const removeMember = useCallback((userId: Id) => {
     setRaw((s) => {
@@ -512,7 +701,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         savingsGoals: s.savingsGoals.map(fix),
       }
     })
-  }, [])
+  }, [setRaw])
 
   const updateProfile = useCallback((input: { profile: Partial<Pick<User, 'relationship' | 'email'>> & Pick<User, 'name' | 'avatar' | 'color' | 'salary'>; currency: CurrencyCode }) => {
     setRaw((s) => ({
@@ -523,15 +712,85 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           ? s.settings
           : { ...s.settings, currency: input.currency, timezone: timezoneForCurrency(input.currency) },
     }))
-  }, [])
+  }, [setRaw])
 
-  const resetDemo = useCallback(() => setRaw(seed === 'demo' ? createMockData(today) : createEmptyData(email)), [today, seed, email])
+  const setPaymentReceipt = useCallback((paymentId: Id, receipt: ReceiptFile | null) => {
+    setRaw((s) => ({ ...s, payments: s.payments.map((p) => (p.id === paymentId ? { ...p, receipt: receipt ?? undefined } : p)) }))
+  }, [setRaw])
+
+  // ---- UPI payments
+
+  const importUpiTransactions = useCallback((fileName: string, rows: UpiTransactionInput[]) => {
+    if (!rows.length) return 0
+    const batchId = newId('ub')
+    setRaw((s) => ({
+      ...s,
+      upiImports: [...s.upiImports, { id: batchId, fileName, importedAt: stamp(), importedByUserId: s.currentUserId, rowCount: rows.length }],
+      upiTransactions: [...s.upiTransactions, ...rows.map((r): UpiTransaction => ({ ...r, id: newId('ut'), importBatchId: batchId, createdAt: stamp() }))],
+    }))
+    return rows.length
+  }, [setRaw])
+
+  const addUpiTransaction = useCallback((input: UpiTransactionInput) => {
+    setRaw((s) => ({ ...s, upiTransactions: [...s.upiTransactions, { ...input, id: newId('ut'), createdAt: stamp() }] }))
+  }, [setRaw])
+
+  const updateUpiTransactions = useCallback((ids: Id[], patch: { category?: UpiCategory; reviewStatus?: ReviewStatus; note?: string }) => {
+    const set = new Set(ids)
+    setRaw((s) => ({
+      ...s,
+      upiTransactions: s.upiTransactions.map((t) => {
+        if (!set.has(t.id)) return t
+        const next = { ...t, ...patch }
+        if (patch.category && patch.category !== t.category) {
+          next.categorySource = 'manual'
+          next.categoryReason = undefined
+        }
+        return next
+      }),
+    }))
+  }, [setRaw])
+
+  const deleteUpiTransactions = useCallback((ids: Id[]) => {
+    const set = new Set(ids)
+    setRaw((s) => ({ ...s, upiTransactions: s.upiTransactions.filter((t) => !set.has(t.id)) }))
+  }, [setRaw])
+
+  const rememberMerchant = useCallback((merchantKey: string, category: UpiCategory) => {
+    setRaw((s) => {
+      const now = stamp()
+      const existing = s.merchantMappings.find((m) => m.merchantKey === merchantKey)
+      const merchantMappings = existing
+        ? s.merchantMappings.map((m) => (m.id === existing.id ? { ...m, category, isActive: true, updatedAt: now } : m))
+        : [...s.merchantMappings, { id: newId('mm'), merchantKey, category, isActive: true, createdByUserId: s.currentUserId, createdAt: now, updatedAt: now }]
+      // The user just stated what this merchant is: settle its rows that were still waiting.
+      const upiTransactions = s.upiTransactions.map((t) =>
+        t.merchantNormalised === merchantKey && t.reviewStatus === 'needs-review' && t.direction === 'debit'
+          ? { ...t, category, categorySource: 'user-mapping' as const, categoryReason: `Your rule for "${merchantKey}"`, reviewStatus: 'confirmed' as const }
+          : t,
+      )
+      return { ...s, merchantMappings, upiTransactions }
+    })
+  }, [setRaw])
+
+  const updateMerchantMapping = useCallback((id: Id, patch: Partial<Pick<MerchantMapping, 'category' | 'isActive'>>) => {
+    setRaw((s) => ({ ...s, merchantMappings: s.merchantMappings.map((m) => (m.id === id ? { ...m, ...patch, updatedAt: stamp() } : m)) }))
+  }, [setRaw])
+
+  const deleteMerchantMapping = useCallback((id: Id) => {
+    setRaw((s) => ({ ...s, merchantMappings: s.merchantMappings.filter((m) => m.id !== id) }))
+  }, [setRaw])
+
+  const resetDemo = useCallback(() => setRaw(seed === 'demo' ? createMockData(today) : createEmptyData(email)), [setRaw, today, seed, email])
+
+  if (!raw) return <LoadingData error={loadError} onRetry={() => void syncNow()} />
 
   // Every profile on a login sees the whole household, so `data` is simply `raw`.
   const data = raw
 
   const value: Store = {
     today,
+    sync: { ...syncState, retry: () => void syncNow() },
     raw,
     data,
     saveBill,
@@ -542,6 +801,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setSubscriptionStatus,
     deleteSubscription,
     markRenewed,
+    setPaymentReceipt,
+    importUpiTransactions,
+    addUpiTransaction,
+    updateUpiTransactions,
+    deleteUpiTransactions,
+    rememberMerchant,
+    updateMerchantMapping,
+    deleteMerchantMapping,
     addSavingsTransaction,
     saveSavingsGoal,
     updateSipValue,
@@ -571,6 +838,28 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     resetDemo,
   }
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
+}
+
+/** First load on a device that has no copy of the data yet. */
+function LoadingData({ error, onRetry }: { error: string; onRetry: () => void }) {
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-slate-50 px-6 text-center">
+      {error ? (
+        <>
+          <p className="font-medium text-slate-800">Couldn't load your data</p>
+          <p className="max-w-sm text-sm text-slate-500">{error}</p>
+          <button type="button" onClick={onRetry} className="rounded-lg bg-navy-900 px-4 py-2 text-sm font-medium text-white">
+            Try again
+          </button>
+        </>
+      ) : (
+        <>
+          <span className="size-6 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
+          <p className="text-sm text-slate-500">Loading your data…</p>
+        </>
+      )}
+    </div>
+  )
 }
 
 export function useStore(): Store {

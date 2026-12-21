@@ -120,6 +120,9 @@ export function initials(name: string) {
     .toUpperCase()
 }
 
+/** A new record id. Records are created on a device and synced, so ids must not collide across devices. */
 export function newId(prefix: string) {
-  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`
+  // getRandomValues works on plain-http pages too (randomUUID needs https/localhost).
+  const bytes = crypto.getRandomValues(new Uint8Array(9))
+  return `${prefix}_${Array.from(bytes, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 14)}`
 }

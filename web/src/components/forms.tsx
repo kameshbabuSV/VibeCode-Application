@@ -1,3 +1,4 @@
+import { ReceiptPicker, uploadIfPicked } from './Receipts'
 import { useState, type ReactNode } from 'react'
 import { formatDateLong } from '../lib/dates'
 import { billCategoryLabel, frequencyLabel, money, paymentMethodLabel, subscriptionCategoryLabel } from '../lib/format'
@@ -204,16 +205,27 @@ function PaymentForm({ view, onClose }: { view: OccurrenceView; onClose: () => v
   const [method, setMethod] = useState<PaymentMethod | ''>(bill.paymentMethod ?? '')
   const [paidBy, setPaidBy] = useState<Id>(raw.currentUserId)
   const [note, setNote] = useState('')
+  const [receipt, setReceipt] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   const effectiveAmount = amount === '' && needsActual ? remaining : amount
   const isPartial = typeof effectiveAmount === 'number' && effectiveAmount < remaining
 
-  const submit = () => {
+  const submit = async () => {
     if (needsActual && (actual === '' || actual <= 0)) return setError("Enter this period's actual bill amount.")
     if (effectiveAmount === '' || effectiveAmount <= 0) return setError('Enter the amount you paid.')
     if (paidOn > today) return setError("Payment date can't be in the future.")
+    setBusy(true)
+    let uploaded
+    try {
+      uploaded = await uploadIfPicked(receipt)
+    } catch (e) {
+      setBusy(false)
+      return setError(`Receipt upload failed: ${e instanceof Error ? e.message : 'try again'}. Remove the receipt to save without it.`)
+    }
     recordPayment({
+      receipt: uploaded,
       occurrenceId: occurrence.id,
       amount: effectiveAmount,
       paidOn,
@@ -236,7 +248,7 @@ function PaymentForm({ view, onClose }: { view: OccurrenceView; onClose: () => v
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit}>{isPartial ? 'Record partial payment' : 'Mark as paid'}</Button>
+          <Button onClick={submit} disabled={busy}>{busy ? 'Uploading receipt…' : isPartial ? 'Record partial payment' : 'Mark as paid'}</Button>
         </>
       }
     >
@@ -275,6 +287,7 @@ function PaymentForm({ view, onClose }: { view: OccurrenceView; onClose: () => v
         <Field label="Note (optional)" className="sm:col-span-2">
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reference number, receipt details…" />
         </Field>
+        <ReceiptPicker file={receipt} onChange={setReceipt} className="sm:col-span-2" />
       </div>
       {isPartial && (
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -465,10 +478,20 @@ function RenewForm({ sub, onClose }: { sub: Subscription; onClose: () => void })
   const { today, markRenewed } = useStore()
   const [amount, setAmount] = useState<number | ''>(sub.price)
   const [paidOn, setPaidOn] = useState<ISODate>(sub.nextRenewalDate <= today ? sub.nextRenewalDate : today)
-  const submit = () => {
-    if (amount === '' || amount < 0) return
-    markRenewed(sub.id, { amount, paidOn, method: sub.paymentMethod })
-    onClose()
+  const [receipt, setReceipt] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async () => {
+    if (amount === '' || amount < 0) return setError('Enter the amount charged.')
+    setBusy(true)
+    try {
+      const uploaded = await uploadIfPicked(receipt)
+      markRenewed(sub.id, { amount, paidOn, method: sub.paymentMethod, receipt: uploaded })
+      onClose()
+    } catch (e) {
+      setBusy(false)
+      setError(`Receipt upload failed: ${e instanceof Error ? e.message : 'try again'}. Remove the receipt to save without it.`)
+    }
   }
   return (
     <Modal
@@ -481,7 +504,7 @@ function RenewForm({ sub, onClose }: { sub: Subscription; onClose: () => void })
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit}>Record renewal</Button>
+          <Button onClick={submit} disabled={busy}>{busy ? 'Uploading receipt…' : 'Record renewal'}</Button>
         </>
       }
     >
@@ -492,7 +515,9 @@ function RenewForm({ sub, onClose }: { sub: Subscription; onClose: () => void })
         <Field label="Charged on">
           <Input type="date" value={paidOn} max={today} onChange={(e) => setPaidOn(e.target.value)} />
         </Field>
+        <ReceiptPicker file={receipt} onChange={setReceipt} className="sm:col-span-2" />
       </div>
+      <ErrorText>{error}</ErrorText>
     </Modal>
   )
 }

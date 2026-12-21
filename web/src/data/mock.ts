@@ -22,7 +22,10 @@ import type {
   SubscriptionStatus,
   Vehicle,
   VehicleDocument,
+  MerchantMapping,
+  UpiTransaction,
 } from '../types'
+import { categorise, extractUpiReference, normaliseMerchant } from '../lib/upi'
 
 export const DATA_VERSION = 9
 
@@ -378,6 +381,7 @@ export function createMockData(today: ISODate): AppData {
     savingsTransactions,
     customReminders,
     reminderResolutions: {},
+    ...demoUpi(today),
     settings: {
       importantThreshold: 1000,
       importantWindowDays: 30,
@@ -411,6 +415,9 @@ export function createEmptyData(email: string): AppData {
     savingsTransactions: [],
     customReminders: [],
     reminderResolutions: {},
+    upiTransactions: [],
+    merchantMappings: [],
+    upiImports: [],
     settings: {
       importantThreshold: 1000,
       importantWindowDays: 30,
@@ -421,5 +428,51 @@ export function createEmptyData(email: string): AppData {
       timezone: 'Asia/Kolkata',
       currency: 'INR',
     },
+  }
+}
+
+/** Demo UPI payments, categorised by the real categoriser so the demo shows each layer. */
+function demoUpi(today: ISODate): Pick<AppData, 'upiTransactions' | 'merchantMappings' | 'upiImports'> {
+  const stamp = `${today}T09:00:00.000Z`
+  const merchantMappings: MerchantMapping[] = [
+    { id: 'mm_lakshmi', merchantKey: 'SRI LAKSHMI STORES', category: 'groceries', isActive: true, createdByUserId: ME, createdAt: stamp, updatedAt: stamp },
+  ]
+  const rows: [number, string, number, 'debit' | 'credit', string?][] = [
+    [0, 'UPI/DR/635012345601/SWIGGY/ICIC/swiggy@icici/Order', 486, 'debit'],
+    [-1, 'UPI/DR/635012345602/SRI LAKSHMI STORES/YESB/lakshmi@ybl/Payment', 1240, 'debit'],
+    [-2, 'UPI/DR/635012345603/APOLLO PHARMACY/HDFC/apollo@hdfcbank', 712, 'debit', 'confirmed'],
+    [-3, 'UPI/DR/635012345604/INDIAN OIL/SBIN/iocl.fuel@sbi', 2000, 'debit', 'confirmed'],
+    [-4, 'UPI/DR/635012345605/AMAZON PAY/UTIB/amazon@apl', 1899, 'debit'],
+    [-5, 'UPI/DR/635012345606/RAJU TEA STALL/PYTM/raju@paytm', 60, 'debit'],
+    [-6, 'UPI/CR/635012345607/LEKHAA/SBIN/lekhaa@oksbi', 1500, 'credit'],
+    [-8, 'UPI/DR/635012345608/DMART/HDFC/dmart@hdfcbank', 3420, 'debit', 'confirmed'],
+    [-10, 'UPI/DR/635012345609/ZOMATO/ICIC/zomato@icici', 640, 'debit', 'confirmed'],
+    [-12, 'UPI/DR/635012345610/BOOKMYSHOW/HDFC/bms@hdfcbank', 900, 'debit', 'confirmed'],
+  ]
+  const upiTransactions: UpiTransaction[] = rows.map(([offset, raw, amount, direction, status], i) => {
+    const merchantNormalised = normaliseMerchant(raw)
+    const s = categorise({ merchantNormalised, merchantRaw: raw, direction }, merchantMappings)
+    return {
+      id: `ut_demo_${i}`,
+      date: addDays(today, offset),
+      merchantRaw: raw,
+      merchantNormalised,
+      upiReference: extractUpiReference(raw),
+      amount,
+      direction,
+      category: s.category,
+      categorySource: s.source,
+      categoryReason: s.reason,
+      reviewStatus: (status as UpiTransaction['reviewStatus'] | undefined) ?? s.reviewStatus,
+      importBatchId: 'ub_demo',
+      sourceType: 'csv',
+      paidByUserId: i % 3 === 2 ? PARTNER : ME,
+      createdAt: stamp,
+    }
+  })
+  return {
+    upiTransactions,
+    merchantMappings,
+    upiImports: [{ id: 'ub_demo', fileName: 'demo-statement.csv', importedAt: stamp, importedByUserId: ME, rowCount: rows.length }],
   }
 }

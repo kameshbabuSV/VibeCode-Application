@@ -10,6 +10,7 @@ import { Savings } from './pages/Savings'
 import { Settings } from './pages/Settings'
 import { SubscriptionDetail, Subscriptions } from './pages/Subscriptions'
 import { Vehicles } from './pages/Vehicles'
+import { UpiPayments } from './pages/Upi'
 import { AppStoreProvider, RequireSetup } from './store/AppStore'
 import { AuthProvider, RequireAuth, useAuth } from './store/Auth'
 import { Configure } from './pages/Configure'
@@ -70,6 +71,7 @@ export default function App() {
               <Route path="subscriptions" element={<Subscriptions />} />
               <Route path="subscriptions/:id" element={<SubscriptionDetail />} />
               <Route path="household" element={<Household />} />
+              <Route path="upi" element={<UpiPayments />} />
               <Route path="vehicles" element={<Vehicles />} />
               <Route path="savings" element={<Savings />} />
               <Route path="reminders" element={<Reminders />} />

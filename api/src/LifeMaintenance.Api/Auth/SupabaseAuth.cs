@@ -10,6 +10,8 @@ public class SupabaseOptions
     public string Url { get; set; } = "";
     /// <summary>Only for projects still on the legacy shared JWT secret. New projects sign tokens with keys published at /auth/v1/.well-known/jwks.json, so leave this empty.</summary>
     public string? JwtSecret { get; set; }
+    /// <summary>Secret API key (sb_secret_…). Server-side only: used for receipt storage. Keep it in user-secrets.</summary>
+    public string? SecretKey { get; set; }
 }
 
 /// <summary>

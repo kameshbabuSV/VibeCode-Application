@@ -1,3 +1,6 @@
+import { ExportMenu } from '../components/ExportMenu'
+import { exportPayments, exportSubscriptions } from '../lib/export'
+import { PaymentReceipt } from '../components/Receipts'
 import { ArrowLeft, Ban, CalendarClock, History, Lock, Pause, Pencil, Play, Plus, Repeat, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -41,9 +44,17 @@ export function Subscriptions() {
         title="Subscription Tracker"
         description="Memberships, renewals and trials — and what they really cost each month."
         actions={
-          <Button icon={Plus} onClick={() => setEditing('new')}>
-            Add subscription
-          </Button>
+          <>
+            <ExportMenu
+              options={[
+                { label: 'Subscriptions', hint: `${data.subscriptions.length}`, run: () => exportSubscriptions(data, today) },
+                { label: 'Renewal payments', hint: `${data.payments.filter((p) => p.itemKind === 'subscription').length}`, run: () => exportPayments(data, today, 'subscription') },
+              ]}
+            />
+            <Button icon={Plus} onClick={() => setEditing('new')}>
+              Add subscription
+            </Button>
+          </>
         }
       />
 
@@ -348,7 +359,10 @@ export function SubscriptionDetail() {
                 <li key={p.id} className="flex items-center justify-between px-5 py-3 text-sm">
                   <span className="text-slate-700">{formatDateLong(p.paidOn)}</span>
                   <span className="text-slate-500">{p.method ? paymentMethodLabel[p.method] : ''}</span>
-                  <span className="tabular font-semibold text-slate-900">{money(p.amount)}</span>
+                  <span className="flex items-center gap-4">
+                    <span className="tabular font-semibold text-slate-900">{money(p.amount)}</span>
+                    <PaymentReceipt payment={p} />
+                  </span>
                 </li>
               ))}
             </ul>

@@ -1,6 +1,6 @@
 import type { Session as SupabaseSession, User as SupabaseUser } from '@supabase/supabase-js'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 import { authMessage, supabase } from '../lib/supabase'
 import type { Id } from '../types'
 
@@ -195,9 +195,8 @@ export function useAuth(): Auth {
 /** Sends signed-out visitors to /login, and half-finished sign-ups back to password creation. */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { ready, session, needsPassword } = useAuth()
-  const location = useLocation()
   if (!ready) return null
-  if (!session) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
+  if (!session) return <Navigate to="/login" replace />
   if (needsPassword) return <Navigate to="/signup" replace />
   return children
 }
