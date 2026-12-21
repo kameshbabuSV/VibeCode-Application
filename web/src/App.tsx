@@ -1,4 +1,4 @@
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Outlet, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { Card, EmptyState } from './components/ui'
 import { BillDetail } from './pages/BillDetail'
@@ -14,6 +14,8 @@ import { AppStoreProvider, RequireSetup } from './store/AppStore'
 import { AuthProvider, RequireAuth, useAuth } from './store/Auth'
 import { Configure } from './pages/Configure'
 import { Login } from './pages/Login'
+import { ForgotPassword } from './pages/auth/ForgotPassword'
+import { Signup } from './pages/auth/Signup'
 import type { ReactNode } from 'react'
 import { Compass } from 'lucide-react'
 
@@ -29,7 +31,9 @@ function NotFound() {
   )
 }
 
-/** Gives each signed-in account its own store; switching accounts re-mounts it. */
+/** Gives each signed-in account its own store; switching accounts re-mounts it.
+ *  Only the signed-in routes sit inside it, so signing in mid-way through the
+ *  sign-up or reset flow doesn't re-mount (and reset) those forms. */
 function AccountStore({ children }: { children: ReactNode }) {
   const { session } = useAuth()
   return <AppStoreProvider key={session?.accountId ?? 'signed-out'}>{children}</AppStoreProvider>
@@ -38,25 +42,26 @@ function AccountStore({ children }: { children: ReactNode }) {
 export default function App() {
   return (
     <AuthProvider>
-      <AccountStore>
-        <BrowserRouter>
-          <Routes>
-            <Route path="login" element={<Login />} />
+      <BrowserRouter>
+        <Routes>
+          <Route path="login" element={<Login />} />
+          <Route path="signup" element={<Signup />} />
+          <Route path="forgot-password" element={<ForgotPassword />} />
+          <Route
+            element={
+              <RequireAuth>
+                <AccountStore>
+                  <Outlet />
+                </AccountStore>
+              </RequireAuth>
+            }
+          >
+            <Route path="configure" element={<Configure />} />
             <Route
-              path="configure"
               element={
-                <RequireAuth>
-                  <Configure />
-                </RequireAuth>
-              }
-            />
-            <Route
-              element={
-                <RequireAuth>
-                  <RequireSetup>
-                    <Layout />
-                  </RequireSetup>
-                </RequireAuth>
+                <RequireSetup>
+                  <Layout />
+                </RequireSetup>
               }
             >
               <Route index element={<Dashboard />} />
@@ -71,9 +76,9 @@ export default function App() {
               <Route path="settings" element={<Settings />} />
               <Route path="*" element={<NotFound />} />
             </Route>
-          </Routes>
-        </BrowserRouter>
-      </AccountStore>
+          </Route>
+        </Routes>
+      </BrowserRouter>
     </AuthProvider>
   )
 }

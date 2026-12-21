@@ -1,11 +1,13 @@
-import { Bell, Check, Database, Download, LayoutDashboard, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
+import { Bell, Check, Database, Download, KeyRound, LayoutDashboard, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { AvatarPicker, type AvatarDraft } from '../components/AvatarPicker'
+import { NewPasswordFields, PasswordInput, newPasswordError } from '../components/PasswordFields'
 import { Button, Card, CardHeader, Field, Input, MoneyInput, PageHeader, ReminderDaysPicker, Select, Toggle } from '../components/ui'
 import { addDays, formatDate } from '../lib/dates'
 import { money } from '../lib/format'
 import { currencies, currencyInfo, relationships, timezoneForCurrency } from '../lib/locale'
 import { useCurrentUser, useStore } from '../store/AppStore'
+import { useAuth } from '../store/Auth'
 import type { CurrencyCode } from '../types'
 
 /** Edit the current profile. Time zone isn't shown: it follows the chosen currency. */
@@ -134,8 +136,55 @@ function ProfileCard() {
   )
 }
 
+/** Change password while signed in: current password instead of an email code. */
+function PasswordCard() {
+  const { session, changePassword } = useAuth()
+  const [current, setCurrent] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setDone(false)
+    if (!current) return setError('Enter your current password.')
+    const invalid = newPasswordError(password, confirm)
+    if (invalid) return setError(invalid)
+    if (password === current) return setError('The new password must be different from the current one.')
+    setBusy(true)
+    const err = await changePassword(current, password)
+    setBusy(false)
+    if (err) return setError(err)
+    setError('')
+    setCurrent('')
+    setPassword('')
+    setConfirm('')
+    setDone(true)
+  }
+
+  return (
+    <Card>
+      <CardHeader title="Password" icon={KeyRound} subtitle={<>Signed in as {session?.email}</>} />
+      <form onSubmit={submit} className="space-y-4 px-5 py-4" noValidate>
+        <Field label="Current password">
+          <PasswordInput value={current} onChange={setCurrent} autoComplete="current-password" />
+        </Field>
+        <NewPasswordFields password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} />
+        {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">{error}</p>}
+        {done && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Password changed. Use it next time you sign in.</p>}
+        <div className="flex justify-end">
+          <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</Button>
+        </div>
+      </form>
+    </Card>
+  )
+}
+
 export function Settings() {
   const { data, raw, today, updateSettings, resetDemo } = useStore()
+  const { mode: authMode } = useAuth()
   const user = useCurrentUser()
   const s = data.settings
   const [threshold, setThreshold] = useState<number | ''>(s.importantThreshold)
@@ -221,6 +270,8 @@ export function Settings() {
             <p>We never ask for bank logins or connect to your accounts.</p>
           </div>
         </Card>
+
+        {authMode === 'supabase' && <PasswordCard />}
 
         <Card className="lg:col-span-2">
           <CardHeader title="Your data" icon={Database} />

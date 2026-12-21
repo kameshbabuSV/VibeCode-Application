@@ -1,3 +1,4 @@
 life-maintenance/
 node_modules/
 .env*
+!.env.example
