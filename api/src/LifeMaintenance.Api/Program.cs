@@ -40,6 +40,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 builder.Services.AddSupabaseAuth(builder.Configuration);
 builder.Services.AddSingleton(builder.Configuration.GetSection("Supabase").Get<SupabaseOptions>() ?? new SupabaseOptions());
 builder.Services.AddHttpClient<ReceiptStorage>();
+builder.Services.AddHttpClient<SupabaseAdmin>();
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.Converters.Add(new EnumTextJsonConverterFactory());
@@ -98,6 +99,7 @@ app.MapGet("/api/health", async (AppDbContext db) =>
 app.MapProfileEndpoints();
 app.MapDataEndpoints();
 app.MapReceiptEndpoints();
+app.MapAccountEndpoints();
 
 app.Run();
 

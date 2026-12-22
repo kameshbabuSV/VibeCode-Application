@@ -84,6 +84,44 @@ public class ReceiptStorage(HttpClient http, SupabaseOptions options, ILogger<Re
             throw new InvalidOperationException($"Delete failed ({(int)res.StatusCode}).");
     }
 
+    /// <summary>Deletes every file the login uploaded (everything under "{accountId}/"). Returns how many were removed.</summary>
+    public async Task<int> DeleteAllAsync(Guid accountId, CancellationToken ct)
+    {
+        if (!Configured) return 0;
+        var files = new List<string>();
+        var folders = new Queue<string>([accountId.ToString()]);
+        while (folders.Count > 0)
+        {
+            var folder = folders.Dequeue();
+            for (var offset = 0; ; offset += ListPage)
+            {
+                var body = JsonContent.Create(new { prefix = folder, limit = ListPage, offset });
+                using var res = await http.SendAsync(Request(HttpMethod.Post, $"/object/list/{Bucket}", body), ct);
+                if (!res.IsSuccessStatusCode)
+                    throw new InvalidOperationException($"Listing files failed ({(int)res.StatusCode}).");
+                var page = await res.Content.ReadFromJsonAsync<List<ListedObject>>(ct) ?? [];
+                foreach (var item in page)
+                {
+                    // Folders come back without an id.
+                    if (item.Id is null) folders.Enqueue($"{folder}/{item.Name}");
+                    else files.Add($"{folder}/{item.Name}");
+                }
+                if (page.Count < ListPage) break;
+            }
+        }
+        foreach (var batch in files.Chunk(ListPage))
+        {
+            using var res = await http.SendAsync(Request(HttpMethod.Delete, $"/object/{Bucket}", JsonContent.Create(new { prefixes = batch })), ct);
+            if (!res.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Deleting files failed ({(int)res.StatusCode}).");
+        }
+        return files.Count;
+    }
+
+    const int ListPage = 1000;
+
+    record ListedObject([property: JsonPropertyName("name")] string Name, [property: JsonPropertyName("id")] string? Id);
+
     record SignResponse([property: JsonPropertyName("signedURL")] string? SignedUrl);
 
     /// <summary>Checks the file really is what its type claims (first bytes), not just its name.</summary>

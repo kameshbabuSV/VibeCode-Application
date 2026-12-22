@@ -21,6 +21,7 @@ import { AuthProvider, RequireAuth, useAuth } from './store/Auth'
 import { Login } from './pages/Login'
 import { ForgotPassword } from './pages/auth/ForgotPassword'
 import { Signup } from './pages/auth/Signup'
+import { DeleteAccountInfo } from './pages/auth/DeleteAccountInfo'
 import type { ReactNode } from 'react'
 import { Compass } from 'lucide-react'
 
@@ -59,6 +60,7 @@ export default function App() {
           <Route path="login" element={<Login />} />
           <Route path="signup" element={<Signup />} />
           <Route path="forgot-password" element={<ForgotPassword />} />
+          <Route path="delete-account" element={<DeleteAccountInfo />} />
           <Route
             element={
               <RequireAuth>

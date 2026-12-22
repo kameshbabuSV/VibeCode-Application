@@ -1,6 +1,6 @@
 import { ExportMenu } from '../components/ExportMenu'
 import { downloadFile, exportBills, exportFuelLogs, exportMaintenance, exportPayments, exportSavingsGoals, exportSavingsTransactions, exportSubscriptions, exportUpiTransactions, exportVehicles } from '../lib/export'
-import { Bell, Check, Compass, Database, Download, KeyRound, LayoutDashboard, Palette, RotateCcw, ShieldCheck, User } from 'lucide-react'
+import { Bell, Check, Compass, Database, Download, KeyRound, LayoutDashboard, Palette, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
 import { useAppearance, type TextSize, type Theme } from '../lib/appearance'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -13,6 +13,7 @@ import { currencies, currencyInfo, relationships, timezoneForCurrency } from '..
 import { isUpiId } from '../lib/upiPay'
 import { useCurrentUser, useStore } from '../store/AppStore'
 import { useAuth } from '../store/Auth'
+import { ApiError, apiFetch } from '../lib/api'
 import { roleOf } from '../store/profiles'
 import type { CurrencyCode } from '../types'
 
@@ -229,6 +230,125 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
           )}
         </form>
       )}
+    </Modal>
+  )
+}
+
+/** Admin only: deletes the whole login — every profile, record and file — and the sign-in itself. */
+function DeleteAccountCard({ onBackup }: { onBackup: () => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Card className="border-rose-200 lg:col-span-2">
+      <CardHeader title="Delete account" icon={Trash2} />
+      <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-slate-600">
+          Permanently delete this LivSync account: every profile, bill, payment, document and uploaded file, and the login itself. This can't be undone.
+        </p>
+        <Button variant="danger" icon={Trash2} onClick={() => setOpen(true)} className="shrink-0">
+          Delete account…
+        </Button>
+      </div>
+      {open && <DeleteAccountModal onClose={() => setOpen(false)} onBackup={onBackup} />}
+    </Card>
+  )
+}
+
+const CONFIRM_WORD = 'DELETE'
+
+function DeleteAccountModal({ onClose, onBackup }: { onClose: () => void; onBackup: () => void }) {
+  const { raw } = useStore()
+  const { confirmPassword, logout } = useAuth()
+  const navigate = useNavigate()
+  const [password, setPassword] = useState('')
+  const [typed, setTyped] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const others = raw.users.filter((u) => u.id !== raw.currentUserId)
+  const ready = !!password && typed.trim() === CONFIRM_WORD
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!password) return setError('Enter the account password.')
+    if (typed.trim() !== CONFIRM_WORD) return setError(`Type ${CONFIRM_WORD} to confirm.`)
+    setBusy(true)
+    setError('')
+    // A fresh password sign-in: the server only deletes with one from the last few minutes.
+    const failed = await confirmPassword(password)
+    if (failed) {
+      setBusy(false)
+      return setError(failed)
+    }
+    try {
+      await apiFetch('/api/account/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: CONFIRM_WORD }),
+      })
+    } catch (err) {
+      setBusy(false)
+      return setError(err instanceof ApiError ? err.message : "Couldn't delete the account. Nothing was deleted — try again.")
+    }
+    // Forget everything this device kept for the account (appearance settings stay).
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i)
+      if (key?.startsWith('life-maintenance:') && key !== 'life-maintenance:appearance') localStorage.removeItem(key)
+    }
+    await logout()
+    navigate('/login', { replace: true, state: { notice: 'Your LivSync account and all its data have been deleted.' } })
+  }
+
+  return (
+    <Modal
+      open
+      onClose={busy ? () => undefined : onClose}
+      title="Delete this account?"
+      description="This permanently deletes the account for everyone in the household. It can't be undone."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" form="delete-account" variant="danger" icon={Trash2} disabled={!ready || busy}>
+            {busy ? 'Deleting…' : 'Delete account permanently'}
+          </Button>
+        </>
+      }
+    >
+      <form id="delete-account" onSubmit={(e) => void submit(e)} className="space-y-4" noValidate>
+        <div className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <p className="font-medium">What will be deleted</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            <li>
+              {raw.users.length} {raw.users.length === 1 ? 'profile' : 'profiles'}
+              {others.length > 0 && <> — yours and {others.map((u) => u.name).join(', ')}</>}
+            </li>
+            <li>
+              {raw.bills.length} {raw.bills.length === 1 ? 'bill' : 'bills'}, {raw.subscriptions.length} {raw.subscriptions.length === 1 ? 'subscription' : 'subscriptions'} and{' '}
+              {raw.payments.length} {raw.payments.length === 1 ? 'payment' : 'payments'}
+            </li>
+            <li>UPI payments, vehicles, savings, documents, reminders and Settle up</li>
+            <li>Every receipt and document file you uploaded</li>
+            <li>The login itself — nobody can sign in with it again</li>
+          </ul>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-4 py-3 text-sm text-slate-600">
+          <span>Want a copy first?</span>
+          <Button type="button" variant="secondary" size="sm" icon={Download} onClick={onBackup}>
+            Download full backup
+          </Button>
+        </div>
+        <Field label="Account password">
+          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
+        </Field>
+        <Field label={`Type ${CONFIRM_WORD} to confirm`}>
+          <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} />
+        </Field>
+        {error && (
+          <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
     </Modal>
   )
 }
@@ -521,6 +641,8 @@ export function Settings() {
             </div>
           </div>
         </Card>
+
+        {authMode === 'supabase' && isAdmin && <DeleteAccountCard onBackup={exportData} />}
       </div>
     </>
   )
