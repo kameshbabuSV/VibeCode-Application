@@ -5,6 +5,7 @@ import { newId } from '../lib/format'
 import { timezoneForCurrency } from '../lib/locale'
 import { nextRenewal } from '../lib/recurrence'
 import { syncOccurrences } from '../lib/selectors'
+import { canSetUpiFor, owerFor } from '../lib/settle'
 import { useAuth } from './Auth'
 import { apiAvailable, ApiError } from '../lib/api'
 import { deleteReceipt } from '../lib/receipts'
@@ -33,6 +34,7 @@ import type {
   ReminderResolution,
   SavingsGoalStatus,
   SavingsTransaction,
+  SettleEntry,
   Settings,
   Subscription,
   SubscriptionStatus,
@@ -67,11 +69,63 @@ export interface PaymentInput {
   /** For variable bills: the actual billed amount for this period. */
   actualAmount?: number
   receipt?: ReceiptFile
+  /** Settle up: the member who owes the payer for this payment. */
+  onBehalfOfUserId?: Id
 }
+
+/** A Settle up line as entered in a form. */
+export type SettleEntryInput = Omit<SettleEntry, 'id' | 'createdByUserId' | 'createdAt' | 'query'>
+/** 'se:<entry id>' or 'p:<payment id>' (see lib/settle). */
+export type OwingKey = string
 
 /** A UPI row ready to save (from an import preview or the manual form). */
 export type DocumentInput = Omit<HouseholdDocument, 'id' | 'createdOn'>
 export type UpiTransactionInput = Omit<UpiTransaction, 'id' | 'createdAt' | 'importBatchId'>
+/** An imported row, plus who it was for (when that's someone other than the payer it goes to Settle up). */
+export type UpiImportRow = UpiTransactionInput & { forUserId?: Id }
+
+/** Sets who UPI payments were for: adds, re-points or removes their Settle up entries. */
+function applyUpiFor(s: AppData, ids: Id[], forUserId: Id, now: string) {
+  const set = new Set(ids)
+  const removed: SettleEntry[] = []
+  let entries = s.settleEntries
+  let changed = 0
+  for (const t of s.upiTransactions) {
+    if (!set.has(t.id) || !canSetUpiFor(t)) continue
+    const existing = entries.find((e) => e.upiTransactionId === t.id && e.kind === 'expense')
+    if (forUserId === t.paidByUserId) {
+      if (!existing) continue
+      removed.push(existing)
+      entries = entries.filter((e) => e.id !== existing.id)
+    } else if (existing) {
+      if (existing.forUserId === forUserId) continue
+      // A different person is a new claim, so a query on the old one no longer applies.
+      entries = entries.map((e) => (e.id === existing.id ? { ...e, forUserId, query: undefined } : e))
+    } else {
+      entries = [...entries, upiSettleEntry(t, forUserId, s.currentUserId, now)]
+    }
+    changed++
+  }
+  return { entries, removed, changed }
+}
+
+/** The Settle up entry for a UPI payment made for someone else. */
+function upiSettleEntry(t: UpiTransaction, forUserId: Id, createdBy: Id, now: string): SettleEntry {
+  return {
+    id: newId('se'),
+    kind: 'expense',
+    title: t.merchantNormalised || t.merchantRaw,
+    amount: t.amount,
+    date: t.date,
+    paidByUserId: t.paidByUserId,
+    forUserId,
+    method: 'upi',
+    note: t.upiReference ? `UPI ref ${t.upiReference}` : undefined,
+    createdByUserId: createdBy,
+    createdAt: now,
+    upiTransactionId: t.id,
+  }
+}
 
 /** Where this device's data stands against the server. "local" = demo sign-in, nothing is synced. */
 /**
@@ -120,12 +174,12 @@ interface Store {
   setSubscriptionStatus(id: Id, status: SubscriptionStatus): void
   /** Permanently removes a subscription and its renewal history. */
   deleteSubscription(id: Id): void
-  markRenewed(id: Id, payment: { paidOn: ISODate; amount: number; method?: PaymentMethod; receipt?: ReceiptFile }): void
+  markRenewed(id: Id, payment: { paidOn: ISODate; amount: number; method?: PaymentMethod; receipt?: ReceiptFile; paidByUserId?: Id; onBehalfOfUserId?: Id }): void
   /** Attaches (or with null, detaches) a receipt on an existing payment. The payment itself never changes. */
   setPaymentReceipt(paymentId: Id, receipt: ReceiptFile | null): void
   // ---- UPI payments
   /** Saves confirmed rows from a statement import as one batch. Returns how many were saved. */
-  importUpiTransactions(fileName: string, rows: UpiTransactionInput[]): number
+  importUpiTransactions(fileName: string, rows: UpiImportRow[]): number
   addUpiTransaction(input: UpiTransactionInput): void
   /** Changing the category marks it as chosen by the user. Only the payer can make a row private. */
   updateUpiTransactions(ids: Id[], patch: { category?: UpiCategory; reviewStatus?: ReviewStatus; note?: string; isPrivate?: boolean }): void
@@ -138,6 +192,20 @@ interface Store {
   saveBudgets(entries: { category?: UpiCategory; monthlyLimit: number }[]): void
   saveDocument(input: DocumentInput, id?: Id): Id
   deleteDocument(id: Id): void
+  /** Settle up: add or edit a "paid on behalf" or a settle-up payment. Editing clears any query on it. */
+  saveSettleEntry(input: SettleEntryInput, id?: Id): Id
+  deleteSettleEntry(id: Id): void
+  /** The member who owes says a line is wrong; it stops counting until cleared. */
+  queryOwing(key: OwingKey, reason: string): void
+  /** The payer confirms the line, or the member who raised the query withdraws it. */
+  clearOwingQuery(key: OwingKey): void
+  /** Who owes the payer for a bill or subscription payment (undefined: nobody). Clears any query. */
+  setPaymentOnBehalf(paymentId: Id, userId: Id | undefined): void
+  /** Settle up from imported UPI payments: each eligible row becomes "paid on behalf of" `owedBy`. */
+  /** Who each UPI payment was for. Someone other than the payer → a Settle up entry; the payer → no entry. */
+  setUpiFor(ids: Id[], forUserId: Id): number
+  /** Record money received from a member as them paying you back. */
+  recordUpiRepayment(txId: Id, fromUserId: Id): void
   /** Remembers merchant → category for future imports, and applies it to rows of that merchant still waiting for review. */
   rememberMerchant(merchantKey: string, category: UpiCategory): void
   updateMerchantMapping(id: Id, patch: Partial<Pick<MerchantMapping, 'category' | 'isActive'>>): void
@@ -160,7 +228,7 @@ interface Store {
   /** Edits the current profile. The admin may also change the currency (which moves the time zone to that currency's default). */
   /** The open profile has finished or skipped the product tour. */
   markTourSeen(): void
-  updateProfile(input: { profile: Partial<Pick<User, 'relationship' | 'email'>> & Pick<User, 'name' | 'avatar' | 'color' | 'salary'>; currency: CurrencyCode }): void
+  updateProfile(input: { profile: Partial<Pick<User, 'relationship' | 'email' | 'upiId'>> & Pick<User, 'name' | 'avatar' | 'color' | 'salary'>; currency: CurrencyCode }): void
   renameHousehold(name: string): void
   /** Changes who is responsible for a bill, subscription, vehicle or savings goal (not for private ones). */
   setResponsible(kind: ResponsibleKind, id: Id, userId: Id): void
@@ -427,6 +495,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         note: input.note,
         recordedAt: stamp(),
         receipt: input.receipt,
+        onBehalfOfUserId: input.onBehalfOfUserId !== input.paidByUserId ? input.onBehalfOfUserId : undefined,
       }
       const occurrences =
         input.actualAmount !== undefined
@@ -488,10 +557,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [setRaw, deleteReceiptsOf])
 
   const markRenewed = useCallback(
-    (id: Id, p: { paidOn: ISODate; amount: number; method?: PaymentMethod; receipt?: ReceiptFile }) => {
+    (id: Id, p: { paidOn: ISODate; amount: number; method?: PaymentMethod; receipt?: ReceiptFile; paidByUserId?: Id; onBehalfOfUserId?: Id }) => {
       setRaw((s) => {
         const sub = s.subscriptions.find((x) => x.id === id)
         if (!sub) return s
+        const paidBy = p.paidByUserId ?? s.currentUserId
         const payment: Payment = {
           id: newId('p'),
           itemKind: 'subscription',
@@ -499,9 +569,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           amount: p.amount,
           paidOn: p.paidOn,
           method: p.method,
-          paidByUserId: s.currentUserId,
+          paidByUserId: paidBy,
           recordedAt: stamp(),
           receipt: p.receipt,
+          onBehalfOfUserId: p.onBehalfOfUserId !== paidBy ? p.onBehalfOfUserId : undefined,
         }
         return {
           ...s,
@@ -717,7 +788,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     })
   }, [setRaw, isAdmin])
 
-  const updateProfile = useCallback((input: { profile: Partial<Pick<User, 'relationship' | 'email'>> & Pick<User, 'name' | 'avatar' | 'color' | 'salary'>; currency: CurrencyCode }) => {
+  const updateProfile = useCallback((input: { profile: Partial<Pick<User, 'relationship' | 'email' | 'upiId'>> & Pick<User, 'name' | 'avatar' | 'color' | 'salary'>; currency: CurrencyCode }) => {
     setRaw((s) => ({
       ...s,
       users: s.users.map((u) => (u.id === s.currentUserId ? { ...u, ...input.profile } : u)),
@@ -738,14 +809,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   // ---- UPI payments
 
-  const importUpiTransactions = useCallback((fileName: string, rows: UpiTransactionInput[]) => {
+  const importUpiTransactions = useCallback((fileName: string, rows: UpiImportRow[]) => {
     if (!rows.length) return 0
     const batchId = newId('ub')
-    setRaw((s) => ({
-      ...s,
-      upiImports: [...s.upiImports, { id: batchId, fileName, importedAt: stamp(), importedByUserId: s.currentUserId, rowCount: rows.length }],
-      upiTransactions: [...s.upiTransactions, ...rows.map((r): UpiTransaction => ({ ...r, id: newId('ut'), importBatchId: batchId, createdAt: stamp() }))],
-    }))
+    setRaw((s) => {
+      const now = stamp()
+      const txs: UpiTransaction[] = []
+      const entries: SettleEntry[] = []
+      for (const { forUserId, ...r } of rows) {
+        const tx: UpiTransaction = { ...r, id: newId('ut'), importBatchId: batchId, createdAt: now }
+        txs.push(tx)
+        if (forUserId && forUserId !== tx.paidByUserId && canSetUpiFor(tx)) entries.push(upiSettleEntry(tx, forUserId, s.currentUserId, now))
+      }
+      return {
+        ...s,
+        upiImports: [...s.upiImports, { id: batchId, fileName, importedAt: now, importedByUserId: s.currentUserId, rowCount: rows.length }],
+        upiTransactions: [...s.upiTransactions, ...txs],
+        settleEntries: entries.length ? [...s.settleEntries, ...entries] : s.settleEntries,
+      }
+    })
     return rows.length
   }, [setRaw])
 
@@ -772,7 +854,44 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const deleteUpiTransactions = useCallback((ids: Id[]) => {
     const set = new Set(ids)
-    setRaw((s) => ({ ...s, upiTransactions: s.upiTransactions.filter((t) => !set.has(t.id)) }))
+    // A Settle up entry made from a deleted UPI payment goes with it.
+    setRaw((s) => ({
+      ...s,
+      upiTransactions: s.upiTransactions.filter((t) => !set.has(t.id)),
+      settleEntries: s.settleEntries.filter((e) => !e.upiTransactionId || !set.has(e.upiTransactionId)),
+    }))
+  }, [setRaw])
+
+  const setUpiFor = useCallback((ids: Id[], forUserId: Id) => {
+    const current = rawRef.current
+    if (!current) return 0
+    const preview = applyUpiFor(current, ids, forUserId, stamp())
+    if (!preview.changed) return 0
+    if (remote) for (const e of preview.removed) if (e.receipt) void deleteReceipt(e.receipt).catch(() => undefined)
+    const now = stamp()
+    setRaw((s) => ({ ...s, settleEntries: applyUpiFor(s, ids, forUserId, now).entries }))
+    return preview.changed
+  }, [setRaw, remote])
+
+  const recordUpiRepayment = useCallback((txId: Id, fromUserId: Id) => {
+    setRaw((s) => {
+      const t = s.upiTransactions.find((x) => x.id === txId)
+      if (!t || t.direction !== 'credit' || fromUserId === t.paidByUserId || s.settleEntries.some((e) => e.upiTransactionId === txId)) return s
+      const entry: SettleEntry = {
+        id: newId('se'),
+        kind: 'settlement',
+        amount: t.amount,
+        date: t.date,
+        paidByUserId: fromUserId,
+        forUserId: t.paidByUserId,
+        method: 'upi',
+        note: t.upiReference ? `UPI ref ${t.upiReference}` : undefined,
+        createdByUserId: s.currentUserId,
+        createdAt: stamp(),
+        upiTransactionId: t.id,
+      }
+      return { ...s, settleEntries: [...s.settleEntries, entry] }
+    })
   }, [setRaw])
 
   const linkUpiPayment = useCallback((txId: Id, target: { kind: 'bill'; occurrenceId: Id } | { kind: 'subscription'; subscriptionId: Id }) => {
@@ -793,11 +912,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (target.kind === 'bill') {
         const occ = s.occurrences.find((o) => o.id === target.occurrenceId)
         if (!occ) return s
-        payment = { ...base, itemKind: 'bill', itemId: occ.billId, occurrenceId: occ.id }
+        // Settle up: paying a bill someone else is responsible for means they owe the payer.
+        payment = { ...base, itemKind: 'bill', itemId: occ.billId, occurrenceId: occ.id, onBehalfOfUserId: owerFor(s.bills.find((b) => b.id === occ.billId), tx.paidByUserId) }
       } else {
         const sub = s.subscriptions.find((x) => x.id === target.subscriptionId)
         if (!sub) return s
-        payment = { ...base, itemKind: 'subscription', itemId: sub.id }
+        payment = { ...base, itemKind: 'subscription', itemId: sub.id, onBehalfOfUserId: owerFor(sub, tx.paidByUserId) }
         subscriptions = s.subscriptions.map((x) =>
           x.id === sub.id ? { ...x, nextRenewalDate: nextRenewal(x.nextRenewalDate, x.billingCycle), trialEndsOn: undefined } : x,
         )
@@ -859,6 +979,53 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     if (remote && file) void deleteReceipt(file).catch(() => undefined)
     setRaw((s) => ({ ...s, documents: s.documents.filter((d) => d.id !== id) }))
   }, [setRaw, remote])
+
+  // ---- Settle up
+
+  const saveSettleEntry = useCallback(
+    (input: SettleEntryInput, id?: Id) => {
+      const entryId = id ?? newId('se')
+      setRaw((s) => {
+        const existing = s.settleEntries.find((e) => e.id === entryId)
+        // Editing answers a query: the line counts again with the corrected details.
+        const entry: SettleEntry = existing
+          ? { ...existing, ...input, query: undefined }
+          : { ...input, id: entryId, createdByUserId: s.currentUserId, createdAt: stamp() }
+        return { ...s, settleEntries: existing ? s.settleEntries.map((e) => (e.id === entryId ? entry : e)) : [...s.settleEntries, entry] }
+      })
+      return entryId
+    },
+    [setRaw],
+  )
+
+  const deleteSettleEntry = useCallback((id: Id) => {
+    const file = rawRef.current?.settleEntries.find((e) => e.id === id)?.receipt
+    if (remote && file) void deleteReceipt(file).catch(() => undefined)
+    setRaw((s) => ({ ...s, settleEntries: s.settleEntries.filter((e) => e.id !== id) }))
+  }, [setRaw, remote])
+
+  const setOwingQuery = useCallback(
+    (key: OwingKey, reason: string | null) => {
+      const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
+      setRaw((s) => {
+        const query = reason === null ? undefined : { byUserId: s.currentUserId, reason, at: stamp() }
+        if (kind === 'se') return { ...s, settleEntries: s.settleEntries.map((e) => (e.id === id ? { ...e, query } : e)) }
+        return { ...s, payments: s.payments.map((p) => (p.id === id ? { ...p, owingQuery: query } : p)) }
+      })
+    },
+    [setRaw],
+  )
+  const queryOwing = useCallback((key: OwingKey, reason: string) => setOwingQuery(key, reason), [setOwingQuery])
+  const clearOwingQuery = useCallback((key: OwingKey) => setOwingQuery(key, null), [setOwingQuery])
+
+  const setPaymentOnBehalf = useCallback((paymentId: Id, userId: Id | undefined) => {
+    setRaw((s) => ({
+      ...s,
+      payments: s.payments.map((p) =>
+        p.id === paymentId ? { ...p, onBehalfOfUserId: userId && userId !== p.paidByUserId ? userId : undefined, owingQuery: undefined } : p,
+      ),
+    }))
+  }, [setRaw])
 
   const rememberMerchant = useCallback((merchantKey: string, category: UpiCategory) => {
     setRaw((s) => {
@@ -927,6 +1094,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     saveBudgets,
     saveDocument,
     deleteDocument,
+    saveSettleEntry,
+    deleteSettleEntry,
+    queryOwing,
+    clearOwingQuery,
+    setPaymentOnBehalf,
+    setUpiFor,
+    recordUpiRepayment,
     rememberMerchant,
     updateMerchantMapping,
     deleteMerchantMapping,

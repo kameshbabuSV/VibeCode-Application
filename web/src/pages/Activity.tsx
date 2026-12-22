@@ -40,6 +40,8 @@ function sentence(e: ActivityEntry): string {
       return `imported ${e.label} (${e.amount ?? 0} payments)`
     case 'budgets':
       return e.action === 'deleted' ? `removed the ${e.label} budget` : `set the ${e.label} budget to ${amount} a month`
+    case 'settleEntries':
+      return e.action === 'added' ? `recorded ${e.label.startsWith('settle-up') ? 'a ' : ''}${e.label} (${amount})` : `${e.action} ${e.label.startsWith('settle-up') ? 'a ' : ''}${e.label}`
     case 'users':
       return e.action === 'joined' ? 'joined the household' : `${e.action} the profile ${e.label}`
     case '':

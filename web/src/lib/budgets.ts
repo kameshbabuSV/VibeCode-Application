@@ -12,8 +12,8 @@ export interface BudgetStatus {
   left: number
 }
 
-/** Everyday UPI spending: confirmed debits that aren't already counted as a bill or subscription payment. */
-export const everydaySpending = (t: UpiTransaction) => countsAsSpending(t) && !t.linkedPaymentId
+/** Everyday UPI spending: confirmed debits that aren't already counted as a bill or subscription payment, and aren't investments (SIP). */
+export const everydaySpending = (t: UpiTransaction) => countsAsSpending(t) && !t.linkedPaymentId && t.category !== 'sip'
 
 /** How each budget is doing in a month ("2026-12"). Warns at 80%, over at 100%. */
 export function budgetStatuses(data: AppData, month: string): BudgetStatus[] {

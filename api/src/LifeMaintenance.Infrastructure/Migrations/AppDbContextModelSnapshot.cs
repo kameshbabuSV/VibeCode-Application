@@ -746,6 +746,15 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("occurrence_id");
 
+                    b.Property<string>("OnBehalfOfUserId")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("on_behalf_of_user_id");
+
+                    b.Property<string>("OwingQuery")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("owing_query");
+
                     b.Property<string>("PaidByUserId")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -842,6 +851,11 @@ namespace LifeMaintenance.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("TourSeenAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("tour_seen_at");
+
+                    b.Property<string>("UpiId")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("upi_id");
 
                     b.HasKey("AccountId", "Id")
                         .HasName("pk_profiles");
@@ -1015,6 +1029,89 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasDatabaseName("ix_savings_transactions_account_id_goal_id");
 
                     b.ToTable("savings_transactions", (string)null);
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.SettleEntry", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<string>("ForUserId")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("for_user_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Method")
+                        .HasColumnType("text")
+                        .HasColumnName("method");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("PaidByUserId")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("paid_by_user_id");
+
+                    b.Property<string>("Query")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("query");
+
+                    b.Property<string>("Receipt")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("receipt");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("title");
+
+                    b.Property<string>("UpiTransactionId")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("upi_transaction_id");
+
+                    b.HasKey("AccountId", "Id")
+                        .HasName("pk_settle_entries");
+
+                    b.HasIndex("AccountId", "Date")
+                        .HasDatabaseName("ix_settle_entries_account_id_date");
+
+                    b.ToTable("settle_entries", (string)null);
                 });
 
             modelBuilder.Entity("LifeMaintenance.Core.Entities.Subscription", b =>
@@ -1579,6 +1676,16 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_savings_transactions_accounts_account_id");
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.SettleEntry", b =>
+                {
+                    b.HasOne("LifeMaintenance.Core.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_settle_entries_accounts_account_id");
                 });
 
             modelBuilder.Entity("LifeMaintenance.Core.Entities.Subscription", b =>

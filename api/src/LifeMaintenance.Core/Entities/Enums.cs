@@ -17,6 +17,7 @@ public enum SubscriptionStatus { Active, Paused, Cancelled }
 public enum SubscriptionCategory { Entertainment, Music, Shopping, Cloud, Software, Fitness, News, Other }
 public enum AutoRenew { Yes, No, Unknown }
 public enum PaymentItemKind { Bill, Subscription }
+public enum SettleKind { Expense, Settlement }
 public enum VehicleType { Car, Bike }
 public enum FuelType { Petrol, Diesel, Cng, Electric, Hybrid }
 public enum MaintenanceType { Service, Oil, Tyres, Battery, Brakes, Filters, Repair, Other }
@@ -29,7 +30,7 @@ public enum DashboardScope { Mine, All }
 public enum EmailDigest { Off, Daily, Weekly }
 public enum MemberStatus { Active }
 public enum Direction { Debit, Credit }
-public enum UpiCategory { Food, Groceries, Pharmacy, Fuel, Shopping, Bills, Healthcare, Entertainment, Household, Personal, Transfers, Uncategorized }
+public enum UpiCategory { Food, Groceries, Pharmacy, Fuel, Shopping, Bills, Healthcare, Entertainment, Household, Personal, Sip, Transfers, Uncategorized }
 public enum CategorySource { Manual, UserMapping, DefaultRule, Unresolved }
 public enum ReviewStatus { NeedsReview, Confirmed, Excluded }
 public enum UpiSourceType { Csv, Pdf, Manual }

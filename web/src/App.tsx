@@ -6,6 +6,7 @@ import { Bills } from './pages/Bills'
 import { Dashboard } from './pages/Dashboard'
 import { Household } from './pages/Household'
 import { Documents } from './pages/Documents'
+import { SettleUp } from './pages/SettleUp'
 import { Calendar } from './pages/Calendar'
 import { Activity } from './pages/Activity'
 import { Reminders } from './pages/Reminders'
@@ -78,6 +79,7 @@ export default function App() {
               <Route path="subscriptions" element={<Subscriptions />} />
               <Route path="subscriptions/:id" element={<SubscriptionDetail />} />
               <Route path="household" element={<Household />} />
+              <Route path="settle-up" element={<SettleUp />} />
               <Route path="upi" element={<UpiPayments />} />
               <Route path="vehicles" element={<Vehicles />} />
               <Route path="savings" element={<Savings />} />

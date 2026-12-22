@@ -39,6 +39,7 @@ function withNewCollections(parsed: AppData): AppData {
     upiImports: parsed.upiImports ?? [],
     budgets: parsed.budgets ?? [],
     documents: parsed.documents ?? [],
+    settleEntries: parsed.settleEntries ?? [],
   }
 }
 

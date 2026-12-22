@@ -68,6 +68,8 @@ public class Profile : Record
     public string? Relationship { get; set; }
     /// <summary>When this person finished or skipped the product tour (null: show it on their next visit).</summary>
     public DateTimeOffset? TourSeenAt { get; set; }
+    /// <summary>Where other members can pay this person back (Settle up's "Pay via UPI").</summary>
+    public string? UpiId { get; set; }
 }
 
 /// <summary>At most one per login; created when a second profile is added.</summary>

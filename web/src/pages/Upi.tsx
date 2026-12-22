@@ -5,6 +5,7 @@ import {
   Check,
   CircleSlash,
   FileSpreadsheet,
+  HandCoins,
   IndianRupee,
   Plus,
   RotateCcw,
@@ -14,7 +15,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ExportMenu } from "../components/ExportMenu";
 import { RowMenu } from "../components/RowMenu";
 import {
@@ -26,6 +27,8 @@ import {
 import { UpiReport } from "../components/UpiReport";
 import { UpiMatches } from "../components/UpiMatches";
 import { BudgetsCard } from "../components/Budgets";
+import { SetForModal, useHouseholdMembers } from "../components/settleForms";
+import { canSetUpiFor, creditFromMember, usualFor } from "../lib/settle";
 import {
   Badge,
   Button,
@@ -35,6 +38,7 @@ import {
   Input,
   PageHeader,
   Person,
+  PersonName,
   Select,
   StatCard,
   Tabs,
@@ -55,7 +59,7 @@ import {
   upiCategoryLabel,
 } from "../lib/upi";
 import { useStore } from "../store/AppStore";
-import type { Id, UpiCategory, UpiTransaction } from "../types";
+import type { Id, SettleEntry, UpiCategory, UpiTransaction } from "../types";
 
 type View = "review" | "all" | "excluded";
 
@@ -71,8 +75,18 @@ const statusText = {
 } as const;
 
 export function UpiPayments() {
-  const { data, today, updateUpiTransactions, deleteUpiTransactions } =
-    useStore();
+  const {
+    data,
+    today,
+    updateUpiTransactions,
+    deleteUpiTransactions,
+    setUpiFor,
+    recordUpiRepayment,
+  } = useStore();
+  // "For" (Settle up) on UPI rows needs someone else in the household.
+  const members = useHouseholdMembers();
+  const shared = members.length > 1;
+  const [forIds, setForIds] = useState<Id[] | null>(null);
   const [confirm, confirmDialog] = useConfirm();
   const [dialog, setDialog] = useState<"import" | "add" | null>(null);
   const all = data.upiTransactions;
@@ -173,8 +187,8 @@ export function UpiPayments() {
       return n;
     });
   // Bulk actions only apply to ticked rows that are visible with the current filters.
-  const visibleIds = new Set(rows.map((t) => t.id))
-  const ids = [...selected].filter((id) => visibleIds.has(id))
+  const visibleIds = new Set(rows.map((t) => t.id));
+  const ids = [...selected].filter((id) => visibleIds.has(id));
   const allSelected = rows.length > 0 && ids.length === rows.length;
   const bulkCategory = (c: UpiCategory) => {
     updateUpiTransactions(ids, {
@@ -183,11 +197,17 @@ export function UpiPayments() {
     });
     setSelected(new Set());
   };
-  const remove = (list: Id[]) =>
+  const remove = (list: Id[]) => {
+    const linked = data.settleEntries.filter(
+      (e) => e.upiTransactionId && list.includes(e.upiTransactionId),
+    ).length;
     confirm({
       title: `Delete ${list.length === 1 ? "this payment" : `${list.length} payments`}?`,
-      message:
-        "They disappear from your totals and reports. Re-importing the statement brings them back.",
+      message: `They disappear from your totals and reports. Re-importing the statement brings them back.${
+        linked
+          ? ` ${linked === 1 ? "Its Settle up entry is" : `${linked} Settle up entries are`} removed too, which changes who owes what.`
+          : ""
+      }`,
       confirmLabel: "Delete",
       tone: "danger",
       onConfirm: () => {
@@ -195,6 +215,11 @@ export function UpiPayments() {
         setSelected(new Set());
       },
     });
+  };
+  const forEligible = ids.filter((id) => {
+    const t = all.find((x) => x.id === id);
+    return t && canSetUpiFor(t);
+  });
 
   return (
     <>
@@ -202,37 +227,43 @@ export function UpiPayments() {
         title="UPI Payments"
         description="Everyday spending from your UPI statements, sorted into categories. Only confirmed payments count in totals."
         actions={
-          <>
-            <ExportMenu
-              options={[
-                {
-                  label: "Payments in this view",
-                  hint: `${rows.length}`,
-                  run: () => exportUpiTransactions(data, today, rows),
-                },
-                {
-                  label: "All UPI payments",
-                  hint: `${all.length}`,
-                  run: () => exportUpiTransactions(data, today),
-                },
-                {
-                  label: "Merchant rules",
-                  hint: `${data.merchantMappings.length}`,
-                  run: () => exportMerchantRules(data, today),
-                },
-              ]}
-            />
-            <Button
-              variant="secondary"
-              icon={Plus}
-              onClick={() => setDialog("add")}
-            >
-              Add payment
-            </Button>
-            <Button icon={FileSpreadsheet} onClick={() => setDialog("import")}>
-              Import statement
-            </Button>
-          </>
+          // With no payments yet, the empty state below carries these actions.
+          all.length > 0 && (
+            <>
+              <ExportMenu
+                options={[
+                  {
+                    label: "Payments in this view",
+                    hint: `${rows.length}`,
+                    run: () => exportUpiTransactions(data, today, rows),
+                  },
+                  {
+                    label: "All UPI payments",
+                    hint: `${all.length}`,
+                    run: () => exportUpiTransactions(data, today),
+                  },
+                  {
+                    label: "Merchant rules",
+                    hint: `${data.merchantMappings.length}`,
+                    run: () => exportMerchantRules(data, today),
+                  },
+                ]}
+              />
+              <Button
+                variant="secondary"
+                icon={Plus}
+                onClick={() => setDialog("add")}
+              >
+                Add payment
+              </Button>
+              <Button
+                icon={FileSpreadsheet}
+                onClick={() => setDialog("import")}
+              >
+                Import statement
+              </Button>
+            </>
+          )
         }
       />
 
@@ -275,12 +306,19 @@ export function UpiPayments() {
             Import a PDF or CSV statement from your UPI app or bank. Known
             merchants are categorised automatically; anything unclear waits for
             you.
-            <div className="mt-4 flex justify-center gap-2">
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Button
                 icon={FileSpreadsheet}
                 onClick={() => setDialog("import")}
               >
                 Import statement
+              </Button>
+              <Button
+                variant="secondary"
+                icon={Plus}
+                onClick={() => setDialog("add")}
+              >
+                Add payment
               </Button>
             </div>
           </EmptyState>
@@ -385,23 +423,41 @@ export function UpiPayments() {
                   <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50 px-5 py-2 text-sm">
                     <input
                       type="checkbox"
-                      aria-label={allSelected ? 'Clear selection' : `Select all ${rows.length} payments`}
+                      aria-label={
+                        allSelected
+                          ? "Clear selection"
+                          : `Select all ${rows.length} payments`
+                      }
                       checked={allSelected}
                       ref={(el) => {
-                        if (el) el.indeterminate = !allSelected
+                        if (el) el.indeterminate = !allSelected;
                       }}
-                      onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((t) => t.id)))}
+                      onChange={() =>
+                        setSelected(
+                          allSelected
+                            ? new Set()
+                            : new Set(rows.map((t) => t.id)),
+                        )
+                      }
                       className="size-4 rounded border-slate-300"
                     />
-                    <span className="font-medium text-slate-700">{ids.length} selected</span>
+                    <span className="font-medium text-slate-700">
+                      {ids.length} selected
+                    </span>
                     {allSelected ? (
-                      <button type="button" onClick={() => setSelected(new Set())} className="text-xs font-medium text-brand-600 hover:text-brand-700">
+                      <button
+                        type="button"
+                        onClick={() => setSelected(new Set())}
+                        className="text-xs font-medium text-brand-600 hover:text-brand-700"
+                      >
                         Clear
                       </button>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setSelected(new Set(rows.map((t) => t.id)))}
+                        onClick={() =>
+                          setSelected(new Set(rows.map((t) => t.id)))
+                        }
                         className="text-xs font-medium text-brand-600 hover:text-brand-700"
                       >
                         Select all {rows.length}
@@ -439,6 +495,16 @@ export function UpiPayments() {
                     >
                       Exclude
                     </Button>
+                    {shared && forEligible.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={HandCoins}
+                        onClick={() => setForIds(ids)}
+                      >
+                        Set For…
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -463,6 +529,30 @@ export function UpiPayments() {
                           updateUpiTransactions([t.id], { reviewStatus: s })
                         }
                         onDelete={() => remove([t.id])}
+                        settleEntry={data.settleEntries.find(
+                          (e) => e.upiTransactionId === t.id,
+                        )}
+                        canFor={shared && canSetUpiFor(t)}
+                        suggestedFor={
+                          shared && canSetUpiFor(t)
+                            ? usualFor(
+                                data,
+                                t.merchantNormalised,
+                                t.paidByUserId,
+                                t.id,
+                              )
+                            : undefined
+                        }
+                        creditFrom={
+                          shared ? creditFromMember(t, members) : undefined
+                        }
+                        onFor={(u) => setUpiFor([t.id], u)}
+                        onRepayment={(u) => recordUpiRepayment(t.id, u)}
+                        onNote={(note) =>
+                          updateUpiTransactions([t.id], {
+                            note: note || undefined,
+                          })
+                        }
                       />
                     ))}
                   </ul>
@@ -545,6 +635,13 @@ export function UpiPayments() {
       )}
 
       {confirmDialog}
+      {forIds && (
+        <SetForModal
+          ids={forIds}
+          onClose={() => setForIds(null)}
+          onDone={() => setSelected(new Set())}
+        />
+      )}
       {dialog === "import" && (
         <ImportStatementModal onClose={() => setDialog(null)} />
       )}
@@ -560,6 +657,13 @@ function UpiRow({
   onCategory,
   onStatus,
   onDelete,
+  settleEntry,
+  canFor,
+  suggestedFor,
+  creditFrom,
+  onFor,
+  onRepayment,
+  onNote,
 }: {
   t: UpiTransaction;
   selected: boolean;
@@ -567,9 +671,25 @@ function UpiRow({
   onCategory: (c: UpiCategory) => void;
   onStatus: (s: UpiTransaction["reviewStatus"]) => void;
   onDelete: () => void;
+  /** The Settle up entry made from this payment, if any. */
+  settleEntry?: SettleEntry;
+  /** Show the "For" chip (shared debit that isn't a bill payment). */
+  canFor: boolean;
+  /** "Usually for X" from this merchant's recent payments. */
+  suggestedFor?: Id;
+  /** Money received that seems to come from this member. */
+  creditFrom?: Id;
+  onFor: (userId: Id) => void;
+  onRepayment: (fromUserId: Id) => void;
+  onNote: (note: string) => void;
 }) {
   const { raw } = useStore();
+  const members = useHouseholdMembers();
+  const me = raw.currentUserId;
   const credit = t.direction === "credit";
+  const forUser =
+    settleEntry?.kind === "expense" ? settleEntry.forUserId : t.paidByUserId;
+  const forOther = forUser !== t.paidByUserId;
   return (
     <li className={cx("flex gap-3 px-5 py-3", selected && "bg-brand-50/40")}>
       <input
@@ -664,10 +784,98 @@ function UpiRow({
               <Person userId={t.paidByUserId} />
             </span>
           )}
+          {canFor && (
+            <label className="flex items-center gap-1 text-xs text-slate-500">
+              For
+              <Select
+                value={forUser}
+                onChange={(e) => onFor(e.target.value)}
+                aria-label="For"
+                className={cx(
+                  "!w-auto !py-1 !text-xs",
+                  forOther && "!bg-sky-50 !text-sky-800 ring-sky-300",
+                )}
+              >
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.id === me ? "Me" : m.name}
+                    {m.id === t.paidByUserId && m.id !== me ? " (own)" : ""}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          )}
+          {settleEntry && (
+            <Link to="/settle-up">
+              <Badge
+                tone={settleEntry.query ? "amber" : "blue"}
+                icon={HandCoins}
+              >
+                {settleEntry.kind === "settlement" ? "Paid back · " : ""}
+                {settleEntry.query ? "Queried" : "Settle up"}
+              </Badge>
+            </Link>
+          )}
         </div>
-        {t.note && <p className="mt-1 text-xs text-slate-500">{t.note}</p>}
+        {canFor && !forOther && suggestedFor && (
+          <p className="mt-2 text-xs text-slate-600">
+            Usually for <PersonName userId={suggestedFor} /> —{" "}
+            <button
+              type="button"
+              className="font-medium text-brand-700 hover:underline"
+              onClick={() => onFor(suggestedFor)}
+            >
+              apply
+            </button>
+          </p>
+        )}
+        {credit && creditFrom && !settleEntry && (
+          <p className="mt-2 text-xs text-slate-600">
+            Record as <PersonName userId={creditFrom} /> paying{" "}
+            {t.paidByUserId === me ? (
+              "you"
+            ) : (
+              <PersonName userId={t.paidByUserId} />
+            )}{" "}
+            back?{" "}
+            <button
+              type="button"
+              className="font-medium text-brand-700 hover:underline"
+              onClick={() => onRepayment(creditFrom)}
+            >
+              Add to Settle up
+            </button>
+          </p>
+        )}
+        {t.category === "uncategorized" ? (
+          <NoteInput value={t.note ?? ""} onSave={onNote} />
+        ) : (
+          t.note && <p className="mt-1 text-xs text-slate-500">{t.note}</p>
+        )}
       </div>
     </li>
+  );
+}
+
+/** "What was this for?" — a note for payments without a category. Saves when you leave the box. */
+function NoteInput({
+  value,
+  onSave,
+}: {
+  value: string;
+  onSave: (note: string) => void;
+}) {
+  const [text, setText] = useState(value);
+  return (
+    <Input
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => text.trim() !== value && onSave(text.trim())}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      placeholder="What was this for? (add a note)"
+      aria-label="What was this for?"
+      className="mt-2 !py-1 !text-xs"
+    />
   );
 }
 

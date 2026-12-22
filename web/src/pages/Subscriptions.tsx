@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { RenewModal, SubscriptionFormModal } from '../components/forms'
 import { RowMenu } from '../components/RowMenu'
-import { Badge, Button, Card, CardHeader, Chips, ConfirmDialog, DeleteButton, EmptyState, PageHeader, Person, StatCard, Tabs, cx, PrivateMark } from '../components/ui'
+import { Badge, Button, Card, CardHeader, Chips, ConfirmDialog, DeleteButton, EmptyState, PageHeader, Person, PersonName, StatCard, Tabs, cx, PrivateMark } from '../components/ui'
 import { addDays, formatDate, formatDateLong, relativeDay } from '../lib/dates'
 import { cycleLabel, money, paymentMethodLabel, subscriptionCategoryLabel } from '../lib/format'
 import { subscriptionMonthly } from '../lib/selectors'
@@ -361,7 +361,15 @@ export function SubscriptionDetail() {
             <ul className="divide-y divide-slate-100">
               {payments.map((p) => (
                 <li key={p.id} className="flex items-center justify-between px-5 py-3 text-sm">
-                  <span className="text-slate-700">{formatDateLong(p.paidOn)}</span>
+                  <span className="text-slate-700">
+                    {formatDateLong(p.paidOn)}
+                    {p.onBehalfOfUserId && (
+                      <Link to="/settle-up" className={cx('block text-xs hover:underline', p.owingQuery ? 'text-amber-700' : 'text-slate-500')}>
+                        Paid by <PersonName userId={p.paidByUserId} /> for <PersonName userId={p.onBehalfOfUserId} />
+                        {p.owingQuery ? ' · queried' : ''}
+                      </Link>
+                    )}
+                  </span>
                   <span className="text-slate-500">{p.method ? paymentMethodLabel[p.method] : ''}</span>
                   <span className="flex items-center gap-4">
                     <span className="tabular font-semibold text-slate-900">{money(p.amount)}</span>

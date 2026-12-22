@@ -1,4 +1,6 @@
 import { ReceiptPicker, uploadIfPicked } from './Receipts'
+import { OnBehalfField } from './settleForms'
+import { defaultOnBehalf } from '../lib/settle'
 import { useState, type ReactNode } from 'react'
 import { formatDateLong } from '../lib/dates'
 import { billCategoryLabel, frequencyLabel, money, paymentMethodLabel, subscriptionCategoryLabel } from '../lib/format'
@@ -321,6 +323,8 @@ function PaymentForm({ view, onClose }: { view: OccurrenceView; onClose: () => v
   const [paidOn, setPaidOn] = useState<ISODate>(today)
   const [method, setMethod] = useState<PaymentMethod | ''>(bill.paymentMethod ?? '')
   const [paidBy, setPaidBy] = useState<Id>(raw.currentUserId)
+  // Settle up: someone paying a bill another member is responsible for is owed by them (changeable).
+  const [onBehalf, setOnBehalf] = useState<Id | ''>(defaultOnBehalf(raw.currentUserId, bill.responsibleUserId))
   const [note, setNote] = useState('')
   const [receipt, setReceipt] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
@@ -355,6 +359,7 @@ function PaymentForm({ view, onClose }: { view: OccurrenceView; onClose: () => v
       paidByUserId: paidBy,
       note: note.trim() || undefined,
       actualAmount: needsActual ? Number(actual) : undefined,
+      onBehalfOfUserId: !bill.isPrivate && onBehalf ? onBehalf : undefined,
     })
     onClose()
   }
@@ -436,7 +441,13 @@ function PaymentForm({ view, onClose }: { view: OccurrenceView; onClose: () => v
           <MethodSelect value={method} onChange={setMethod} />
         </Field>
         <Field label="Paid by">
-          <Select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
+          <Select
+            value={paidBy}
+            onChange={(e) => {
+              setPaidBy(e.target.value)
+              setOnBehalf(defaultOnBehalf(e.target.value, bill.responsibleUserId))
+            }}
+          >
             {members.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.id === raw.currentUserId ? 'You' : u.name}
@@ -444,6 +455,17 @@ function PaymentForm({ view, onClose }: { view: OccurrenceView; onClose: () => v
             ))}
           </Select>
         </Field>
+        {!bill.isPrivate && (
+          <OnBehalfField
+            payerId={paidBy}
+            responsibleId={bill.responsibleUserId}
+            what="bill"
+            amount={typeof effectiveAmount === 'number' ? effectiveAmount : 0}
+            value={onBehalf}
+            onChange={setOnBehalf}
+            className="sm:col-span-2"
+          />
+        )}
         <Field label="Note (optional)" className="sm:col-span-2">
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reference number, receipt details…" />
         </Field>
@@ -649,7 +671,10 @@ export function RenewModal({ sub, onClose }: { sub: Subscription | null; onClose
 }
 
 function RenewForm({ sub, onClose }: { sub: Subscription; onClose: () => void }) {
-  const { today, markRenewed } = useStore()
+  const { raw, today, markRenewed } = useStore()
+  const members = useMembers()
+  const [paidBy, setPaidBy] = useState<Id>(raw.currentUserId)
+  const [onBehalf, setOnBehalf] = useState<Id | ''>(defaultOnBehalf(raw.currentUserId, sub.responsibleUserId))
   const [amount, setAmount] = useState<number | ''>(sub.price)
   const [paidOn, setPaidOn] = useState<ISODate>(sub.nextRenewalDate <= today ? sub.nextRenewalDate : today)
   const [receipt, setReceipt] = useState<File | null>(null)
@@ -660,7 +685,7 @@ function RenewForm({ sub, onClose }: { sub: Subscription; onClose: () => void })
     setBusy(true)
     try {
       const uploaded = await uploadIfPicked(receipt)
-      markRenewed(sub.id, { amount, paidOn, method: sub.paymentMethod, receipt: uploaded })
+      markRenewed(sub.id, { amount, paidOn, method: sub.paymentMethod, receipt: uploaded, paidByUserId: paidBy, onBehalfOfUserId: !sub.isPrivate && onBehalf ? onBehalf : undefined })
       onClose()
     } catch (e) {
       setBusy(false)
@@ -689,6 +714,33 @@ function RenewForm({ sub, onClose }: { sub: Subscription; onClose: () => void })
         <Field label="Charged on">
           <Input type="date" value={paidOn} max={today} onChange={(e) => setPaidOn(e.target.value)} />
         </Field>
+        {members.length > 1 && (
+          <Field label="Paid by">
+            <Select
+              value={paidBy}
+              onChange={(e) => {
+                setPaidBy(e.target.value)
+                setOnBehalf(defaultOnBehalf(e.target.value, sub.responsibleUserId))
+              }}
+            >
+              {members.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.id === raw.currentUserId ? 'You' : u.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {!sub.isPrivate && (
+          <OnBehalfField
+            payerId={paidBy}
+            responsibleId={sub.responsibleUserId}
+            what="subscription"
+            amount={amount === '' ? 0 : amount}
+            value={onBehalf}
+            onChange={setOnBehalf}
+          />
+        )}
         <ReceiptPicker file={receipt} onChange={setReceipt} className="sm:col-span-2" />
       </div>
       <ErrorText>{error}</ErrorText>

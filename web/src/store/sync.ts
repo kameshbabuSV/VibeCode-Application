@@ -46,6 +46,7 @@ export async function fetchData(): Promise<AppData> {
     upiImports: s.upiImports,
     budgets: s.budgets ?? [],
     documents: s.documents ?? [],
+    settleEntries: s.settleEntries ?? [],
   }
 }
 

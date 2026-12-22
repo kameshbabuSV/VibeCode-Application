@@ -119,6 +119,40 @@ public class Payment : Record
     public string? Note { get; set; }
     public DateTimeOffset RecordedAt { get; set; }
     public ReceiptFile? Receipt { get; set; }
+    /// <summary>The member who owes the payer for this payment (Settle up). Null: the payer's own payment.</summary>
+    public string? OnBehalfOfUserId { get; set; }
+    /// <summary>Set when the member who owes says the debt is wrong; it stops counting until cleared.</summary>
+    public OwingQuery? OwingQuery { get; set; }
+}
+
+/// <summary>"This isn't right": raised by the member who owes, cleared by fixing or confirming the entry.</summary>
+public class OwingQuery
+{
+    public string ByUserId { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public DateTimeOffset At { get; set; }
+}
+
+/// <summary>
+/// One Settle up line. Either way round it means "<see cref="ForUserId"/> owes <see cref="PaidByUserId"/> the amount":
+/// an expense (A paid for something B is responsible for) or a settlement (B paid A back, which cancels B's debt).
+/// </summary>
+public class SettleEntry : Record
+{
+    public SettleKind Kind { get; set; }
+    public string? Title { get; set; }
+    public decimal Amount { get; set; }
+    public DateOnly Date { get; set; }
+    public string PaidByUserId { get; set; } = "";
+    public string ForUserId { get; set; } = "";
+    public PaymentMethod? Method { get; set; }
+    public string? Note { get; set; }
+    public ReceiptFile? Receipt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public OwingQuery? Query { get; set; }
+    /// <summary>The imported UPI payment this entry was made from, if any (so it isn't added twice).</summary>
+    public string? UpiTransactionId { get; set; }
 }
 
 /// <summary>A receipt in private Supabase Storage.</summary>

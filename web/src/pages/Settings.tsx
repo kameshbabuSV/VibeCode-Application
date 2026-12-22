@@ -1,6 +1,6 @@
 import { ExportMenu } from '../components/ExportMenu'
 import { downloadFile, exportBills, exportFuelLogs, exportMaintenance, exportPayments, exportSavingsGoals, exportSavingsTransactions, exportSubscriptions, exportUpiTransactions, exportVehicles } from '../lib/export'
-import { Bell, Check, Compass, Database, Download, KeyRound, LayoutDashboard, Palette, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
+import { Bell, Check, Compass, Database, Download, KeyRound, LayoutDashboard, Palette, RotateCcw, ShieldCheck, User } from 'lucide-react'
 import { useAppearance, type TextSize, type Theme } from '../lib/appearance'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -10,6 +10,7 @@ import { Button, Card, CardHeader, Chips, Field, Input, Modal, MoneyInput, PageH
 import { addDays, formatDate } from '../lib/dates'
 import { money } from '../lib/format'
 import { currencies, currencyInfo, relationships, timezoneForCurrency } from '../lib/locale'
+import { isUpiId } from '../lib/upiPay'
 import { useCurrentUser, useStore } from '../store/AppStore'
 import { useAuth } from '../store/Auth'
 import { roleOf } from '../store/profiles'
@@ -27,6 +28,7 @@ function ProfileCard() {
   const isMember = data.household?.members.find((m) => m.userId === user.id)?.role === 'member'
   const [relationship, setRelationship] = useState(user.relationship ?? 'Spouse')
   const [email, setEmail] = useState(user.email)
+  const [upiId, setUpiId] = useState(user.upiId ?? '')
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
 
@@ -36,6 +38,7 @@ function ProfileCard() {
     draft.color !== user.color ||
     salary !== (user.salary ?? '') ||
     currency !== data.settings.currency ||
+    upiId.trim() !== (user.upiId ?? '') ||
     (isMember && (relationship !== (user.relationship ?? 'Spouse') || email.trim() !== user.email))
 
   const edit = (fn: () => void) => {
@@ -49,12 +52,14 @@ function ProfileCard() {
     if (!draft.name.trim()) return setError('Enter a profile name.')
     if (salary !== '' && salary < 0) return setError('Salary can’t be negative.')
     if (isMember && email.trim() && !/^\S+@\S+\.\S+$/.test(email.trim())) return setError('That email doesn’t look right.')
+    if (upiId.trim() && !isUpiId(upiId)) return setError('Enter a UPI ID like name@okhdfcbank, or leave it empty.')
     updateProfile({
       profile: {
         name: draft.name.trim(),
         avatar: draft.avatar,
         color: draft.color,
         salary: salary === '' ? undefined : salary,
+        upiId: upiId.trim() || undefined,
         ...(isMember ? { relationship, email: email.trim() } : {}),
       },
       currency,
@@ -71,6 +76,7 @@ function ProfileCard() {
       setCurrency(data.settings.currency)
       setRelationship(user.relationship ?? 'Spouse')
       setEmail(user.email)
+      setUpiId(user.upiId ?? '')
     })
 
   const info = currencyInfo(currency)
@@ -103,6 +109,9 @@ function ProfileCard() {
                 </Field>
               </>
             )}
+            <Field label="Your UPI ID" hint="Optional. Lets other members pay you back from Settle up with one tap." className="sm:col-span-2">
+              <Input value={upiId} onChange={(e) => edit(() => setUpiId(e.target.value))} placeholder="name@okhdfcbank" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+            </Field>
             <Field
               label="Currency"
               hint={!isAdmin ? 'For the whole household. Only the admin can change it.' : tzChanges ? 'Your time zone will change to match this currency.' : 'Reminders use the time zone for this currency.'}
@@ -384,7 +393,7 @@ function LoginManagedCard() {
 }
 
 export function Settings() {
-  const { data, raw, today, updateSettings, resetDemo, isAdmin } = useStore()
+  const { data, today, updateSettings, resetDemo, isAdmin } = useStore()
   const { mode: authMode } = useAuth()
   const user = useCurrentUser()
   const s = data.settings
@@ -509,14 +518,8 @@ export function Settings() {
                   Reset demo data
                 </Button>
               )}
-              <Button variant="danger" icon={Trash2} disabled title="Not available in the mock">
-                Delete account
-              </Button>
             </div>
           </div>
-          <p className="border-t border-slate-100 px-5 py-2 text-xs text-slate-400">
-            Mock mode · {raw.bills.length} bills, {raw.subscriptions.length} subscriptions, {raw.payments.length} payments stored in this browser.
-          </p>
         </Card>
       </div>
     </>

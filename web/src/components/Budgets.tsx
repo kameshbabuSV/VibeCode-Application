@@ -86,7 +86,7 @@ export function BudgetAlerts() {
 
 export function BudgetModal({ onClose }: { onClose: () => void }) {
   const { data, saveBudgets } = useStore()
-  const spendCategories = upiCategories.filter((c) => c.value !== 'transfers' && c.value !== 'uncategorized')
+  const spendCategories = upiCategories.filter((c) => c.value !== 'transfers' && c.value !== 'uncategorized' && c.value !== 'sip')
   const limitOf = (c?: UpiCategory) => data.budgets.find((b) => (b.category ?? null) === (c ?? null))?.monthlyLimit ?? ''
   const [values, setValues] = useState<Record<string, number | ''>>(() =>
     Object.fromEntries([['all', limitOf(undefined)], ...spendCategories.map((c) => [c.value, limitOf(c.value)])]),
