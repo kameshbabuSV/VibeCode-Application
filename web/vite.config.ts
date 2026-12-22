@@ -22,6 +22,7 @@ export default defineConfig({
         short_name: 'LivSync',
         description: 'Bills, subscriptions, vehicles, savings and reminders for your household.',
         lang: 'en-IN',
+        id: '/',
         start_url: '/',
         scope: '/',
         display: 'standalone',
@@ -40,6 +41,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         // Client-side routes (/bills, /settings…) open the app shell when offline.
         navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/^\/\.well-known\//],
       },
     }),
   ],

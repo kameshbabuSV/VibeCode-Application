@@ -19,8 +19,17 @@ if (!string.IsNullOrEmpty(connectionString) && builder.Configuration["Database:P
     connectionString = new Npgsql.NpgsqlConnectionStringBuilder(connectionString) { Password = dbPassword }.ConnectionString;
 }
 
+// Hosts such as Render pass the port to listen on in PORT.
+if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } port)
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+}
+
 builder.Services.AddScoped<CurrentAccount>();
-builder.Services.AddDataProtection();
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("LivSync");
+// With a database, the encryption keys behind profile tokens live there, so a restart,
+// a redeploy or a sleeping free-tier server doesn't ask everyone for their PIN again.
+if (!string.IsNullOrEmpty(connectionString)) dataProtection.PersistKeysToDbContext<AppDbContext>();
 builder.Services.AddSingleton<ProfileTokens>();
 builder.Services.AddScoped<IAccountContext>(sp => sp.GetRequiredService<CurrentAccount>());
 builder.Services.AddDbContext<AppDbContext>(o =>
@@ -40,7 +49,13 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 
-var webOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173", "http://localhost:4173"];
+// Allowed web origins: a JSON array in appsettings, or one comma-separated value from the
+// environment on a host (Cors__Origins=https://livsync.onrender.com,https://livsync.app).
+var webOrigins = (builder.Configuration["Cors:Origins"] is { Length: > 0 } originList
+        ? originList.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        : builder.Configuration.GetSection("Cors:Origins").Get<string[]>())
+    ?.Select(o => o.TrimEnd('/')).ToArray()
+    ?? ["http://localhost:5173", "http://localhost:4173"];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(webOrigins)
     .AllowAnyMethod()

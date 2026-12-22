@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Text.Json;
 using LifeMaintenance.Core;
 using LifeMaintenance.Core.Entities;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -15,8 +16,12 @@ public interface IAccountContext
     Guid? AccountId { get; }
 }
 
-public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContext account) : DbContext(options)
+public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContext account) : DbContext(options), IDataProtectionKeyContext
 {
+    /// <summary>The API's encryption keys (they sign profile tokens). Kept in the database so a restart or a
+    /// new server keeps everyone's opened profile; not account-scoped.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+
     /// <summary>Read by the query filters on every account-scoped table.</summary>
     public Guid? CurrentAccountId => account.AccountId;
 
@@ -65,6 +70,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        // Key XML can outgrow the 2000-character default for strings.
+        b.Entity<DataProtectionKey>(e =>
+        {
+            e.Property(x => x.FriendlyName).HasMaxLength(200);
+            e.Property(x => x.Xml).HasColumnType("text");
+        });
         b.Entity<Account>(e =>
         {
             e.HasIndex(x => x.AuthUserId).IsUnique();
