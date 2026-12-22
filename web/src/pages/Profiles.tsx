@@ -327,8 +327,8 @@ function PinFields({ pin, confirm, onPin, onConfirm }: { pin: string; confirm: s
 }
 
 function checkPins(pin: string, confirm: string) {
-  if (!isPin(pin)) return 'The PIN must be 4 digits.'
-  if (pin !== confirm) return "The two PINs don't match."
+  if (!isPin(pin)) return 'Enter a PIN of exactly 4 digits.'
+  if (pin !== confirm) return 'PIN and Confirm PIN do not match. Please enter the same 4-digit PIN in both fields.'
   return ''
 }
 

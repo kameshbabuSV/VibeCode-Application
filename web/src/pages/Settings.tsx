@@ -305,9 +305,9 @@ function ChangePinModal({ onClose }: { onClose: () => void }) {
     e.preventDefault()
     setError('')
     if (!/^\d{4}$/.test(current)) return setError('Enter your current 4-digit PIN.')
-    if (!/^\d{4}$/.test(pin)) return setError('The new PIN must be 4 digits.')
-    if (pin !== confirm) return setError("The two new PINs don't match.")
-    if (pin === current) return setError('Choose a PIN different from your current one.')
+    if (!/^\d{4}$/.test(pin)) return setError('Enter a new PIN of exactly 4 digits.')
+    if (pin !== confirm) return setError('New PIN and Confirm new PIN do not match. Please enter the same PIN in both fields.')
+    if (pin === current) return setError('Your new PIN must be different from your current PIN.')
     setBusy(true)
     try {
       await changeMyPin(current, pin)

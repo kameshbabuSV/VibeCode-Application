@@ -1,6 +1,6 @@
 import { ArrowRight, Mail } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { NewPasswordFields, newPasswordError } from '../../components/PasswordFields'
 import { Button, Field, Input } from '../../components/ui'
 import { useAuth } from '../../store/Auth'
@@ -13,7 +13,9 @@ import { AuthShell, CodeField, FormError, FormNotice, isEmail } from './AuthShel
 export function Signup() {
   const auth = useAuth()
   const [step, setStep] = useState<'email' | 'code'>('email')
-  const [email, setEmail] = useState('')
+  // Coming from a failed sign-in keeps the email that was typed there.
+  const prefill = (useLocation().state as { email?: string } | null)?.email ?? ''
+  const [email, setEmail] = useState(prefill)
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
