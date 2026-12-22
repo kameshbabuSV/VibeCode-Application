@@ -1,8 +1,10 @@
-import { Archive, ArrowLeft, CalendarClock, History, Pause, Pencil, Play, SearchX, ShieldCheck } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Archive, ArrowLeft, CalendarClock, CreditCard, History, Landmark, Pause, Pencil, Play, SearchX, ShieldCheck, Smartphone } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import type { Bill } from '../types'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { BillFormModal, OccurrenceEditModal, PaymentModal } from '../components/forms'
-import { Badge, Button, Card, CardHeader, DeleteButton, EmptyState, Person, StatCard, Tabs, useConfirm } from '../components/ui'
+import { Badge, Button, Card, CardHeader, DeleteButton, EmptyState, Person, StatCard, Tabs, useConfirm, PrivateMark, ProgressBar } from '../components/ui'
+import { loanStatus } from '../lib/loans'
 import { addDays, formatDate, relativeDay } from '../lib/dates'
 import { billCategoryLabel, frequencyLabel, money, paymentMethodLabel } from '../lib/format'
 import { allOccurrenceViews, billMonthlyEquivalent, nextDueFor, type OccurrenceView } from '../lib/selectors'
@@ -54,7 +56,10 @@ export function BillDetail() {
       </Link>
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{bill.name}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+            {bill.name}
+            {bill.isPrivate && <PrivateMark />}
+          </h1>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <Badge>{billCategoryLabel[bill.category]}</Badge>
             <Badge>{bill.recurrence.frequency === 'custom' ? `Every ${bill.recurrence.intervalDays} days` : frequencyLabel[bill.recurrence.frequency]}</Badge>
@@ -153,6 +158,24 @@ export function BillDetail() {
         </Card>
 
         <div className="space-y-6">
+          {bill.loan && <LoanCard bill={bill} paidHere={paidPeriods.length} />}
+          {bill.card && (
+            <Card>
+              <CardHeader title="Card" icon={CreditCard} />
+              <dl className="divide-y divide-slate-100 text-sm">
+                {bill.card.issuer && <Row k="Issuer" v={bill.card.issuer} />}
+                {bill.card.last4 && <Row k="Card" v={`•••• ${bill.card.last4}`} />}
+                {bill.card.creditLimit !== undefined && <Row k="Credit limit" v={money(bill.card.creditLimit)} />}
+                {next?.occurrence.minimumDue !== undefined && <Row k="Minimum due (next)" v={money(next.occurrence.minimumDue)} />}
+              </dl>
+            </Card>
+          )}
+          {bill.payeeUpiId && (
+            <Card>
+              <CardHeader title="Pay with UPI" icon={Smartphone} subtitle="“Mark paid” offers to open your UPI app" />
+              <p className="px-5 pb-4 text-sm text-slate-700">{bill.payeeUpiId}</p>
+            </Card>
+          )}
           <Card>
             <CardHeader title="Ownership" icon={ShieldCheck} />
             <dl className="divide-y divide-slate-100 text-sm">
@@ -190,4 +213,50 @@ export function BillDetail() {
       {editing && <BillFormModal open bill={bill} onClose={() => setEditing(false)} />}
     </>
   )
+}
+
+function Row({ k, v }: { k: string; v: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-5 py-2.5">
+      <dt className="text-slate-500">{k}</dt>
+      <dd className="text-right font-medium text-slate-800">{v}</dd>
+    </div>
+  )
+}
+
+function LoanCard({ bill, paidHere }: { bill: Bill; paidHere: number }) {
+  const status = loanStatus(bill, paidHere)
+  if (!status || !bill.loan) return null
+  const loan = bill.loan
+  return (
+    <Card>
+      <CardHeader title="Loan" icon={Landmark} subtitle={loan.lender} />
+      <div className="px-5 pb-2">
+        <div className="flex items-baseline justify-between text-sm">
+          <span className="text-slate-500">Still owed</span>
+          <span className="text-lg font-semibold text-slate-900">{money(Math.round(status.outstanding))}</span>
+        </div>
+        <div className="mt-2">
+          <ProgressBar value={status.percent} tone="success" />
+        </div>
+        <p className="mt-1 text-xs text-slate-500">{Math.round(status.percent)}% of {money(loan.principal)} repaid</p>
+      </div>
+      <dl className="divide-y divide-slate-100 text-sm">
+        <Row k="EMI" v={money(Math.round(status.emi))} />
+        <Row k="EMIs paid" v={`${status.paid} of ${loan.tenureMonths}`} />
+        <Row k="EMIs left" v={status.left === 0 ? 'Closed 🎉' : `${status.left} (${monthsText(status.left)})`} />
+        <Row k="Interest rate" v={`${loan.annualRate}% a year`} />
+        <Row k="Total interest" v={money(Math.round(status.totalInterest))} />
+      </dl>
+      <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+        Worked out from the loan details and the EMIs marked paid here. Your lender’s statement is the final word (prepayments, rate changes).
+      </p>
+    </Card>
+  )
+}
+
+function monthsText(n: number) {
+  const y = Math.floor(n / 12)
+  const m = n % 12
+  return [y ? `${y} yr` : '', m ? `${m} mo` : ''].filter(Boolean).join(' ')
 }

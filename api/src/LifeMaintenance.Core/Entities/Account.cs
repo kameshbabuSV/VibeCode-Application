@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Text.Json.Serialization;
 
 namespace LifeMaintenance.Core.Entities;
@@ -44,15 +45,29 @@ public class Account
     public AccountSettings? Settings { get; set; }
 }
 
-/// <summary>A person on the login. Called "User" in the web app.</summary>
+/// <summary>
+/// A person on the login. Called "User" in the web app. Everyone shares the email login; each
+/// person opens their own profile with a 4-digit PIN. The first profile is the admin.
+/// </summary>
 public class Profile : Record
 {
+    public ProfileRole Role { get; set; } = ProfileRole.Member;
+    /// <summary>PBKDF2 hash of the PIN. Never sent to clients.</summary>
+    [JsonIgnore] public string? PinHash { get; set; }
+    [JsonIgnore] public int FailedPinAttempts { get; set; }
+    [JsonIgnore] public DateTimeOffset? PinLockedUntil { get; set; }
+    /// <summary>When the PIN was last replaced with "Forgot PIN" (null if never). Shown when the old PIN is tried.</summary>
+    [JsonIgnore] public DateTimeOffset? PinChangedAt { get; set; }
+    /// <summary>Profiles brought over from before PINs existed have none until their owner sets one.</summary>
+    [NotMapped] public bool HasPin => PinHash is not null;
     public string Name { get; set; } = "";
     public string Email { get; set; } = "";
     public string Color { get; set; } = "bg-sky-600";
     public string? Avatar { get; set; }
     public decimal? Salary { get; set; }
     public string? Relationship { get; set; }
+    /// <summary>When this person finished or skipped the product tour (null: show it on their next visit).</summary>
+    public DateTimeOffset? TourSeenAt { get; set; }
 }
 
 /// <summary>At most one per login; created when a second profile is added.</summary>

@@ -3,7 +3,7 @@ import { addMonths, formatDateLong } from '../lib/dates'
 import { documentTypeLabel, fuelTypeLabel, fuelUnit, maintenanceTypeLabel, number } from '../lib/format'
 import { useStore } from '../store/AppStore'
 import type { FuelType, Id, ISODate, MaintenanceType, Vehicle, VehicleDocument, VehicleDocumentType } from '../types'
-import { ErrorText, useMembers } from './forms'
+import { ErrorText, PrivateField, useMembers } from './forms'
 import { Button, Field, Input, Modal, MoneyInput, Select, Textarea, Toggle } from './ui'
 
 // Forms for the Vehicle Companion. Each maps to an API endpoint we expect to
@@ -52,6 +52,7 @@ export function VehicleFormModal({ vehicle, onClose, onSaved }: { vehicle?: Vehi
   const [fuelType, setFuelType] = useState<FuelType>(vehicle?.fuelType ?? 'petrol')
   const [odometer, setOdometer] = useState<number | ''>(vehicle?.odometer ?? '')
   const [responsible, setResponsible] = useState<Id>(vehicle?.responsibleUserId ?? raw.currentUserId)
+  const [isPrivate, setIsPrivate] = useState(!!vehicle?.isPrivate)
   const [error, setError] = useState('')
 
   const save = () => {
@@ -70,6 +71,7 @@ export function VehicleFormModal({ vehicle, onClose, onSaved }: { vehicle?: Vehi
         odometer,
         ownerUserId: vehicle?.ownerUserId ?? raw.currentUserId,
         responsibleUserId: responsible,
+        isPrivate,
       },
       vehicle?.id,
     )
@@ -110,7 +112,8 @@ export function VehicleFormModal({ vehicle, onClose, onSaved }: { vehicle?: Vehi
         <Field label="Odometer (km)" hint={vehicle ? 'Fuel and service entries also update this.' : undefined}>
           <Input type="number" inputMode="numeric" min={0} value={odometer} onChange={(e) => setOdometer(num(e.target.value))} />
         </Field>
-        {members.length > 1 && (
+        <PrivateField checked={isPrivate} onChange={setIsPrivate} ownerUserId={vehicle?.ownerUserId} what="this vehicle, its fuel, service and documents" className="sm:col-span-2" />
+        {members.length > 1 && !isPrivate && (
           <Field label="Responsible" hint="Who looks after servicing and renewals.">
             <Select value={responsible} onChange={(e) => setResponsible(e.target.value)}>
               {members.map((u) => (

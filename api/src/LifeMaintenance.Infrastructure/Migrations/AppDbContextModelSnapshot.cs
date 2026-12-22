@@ -116,6 +116,72 @@ namespace LifeMaintenance.Infrastructure.Migrations
                     b.ToTable("settings", (string)null);
                 });
 
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.ActivityEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("action");
+
+                    b.Property<decimal?>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Collection")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("collection");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("label");
+
+                    b.Property<string>("PrivateTo")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("private_to");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("profile_id");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("record_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_activity");
+
+                    b.HasIndex("AccountId", "At")
+                        .HasDatabaseName("ix_activity_account_id_at");
+
+                    b.ToTable("activity", (string)null);
+                });
+
             modelBuilder.Entity("LifeMaintenance.Core.Entities.Bill", b =>
                 {
                     b.Property<Guid>("AccountId")
@@ -137,6 +203,10 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("amount_type");
 
+                    b.Property<string>("Card")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("card");
+
                     b.Property<string>("Category")
                         .IsRequired()
                         .HasColumnType("text")
@@ -151,6 +221,14 @@ namespace LifeMaintenance.Infrastructure.Migrations
                     b.Property<DateOnly>("CreatedOn")
                         .HasColumnType("date")
                         .HasColumnName("created_on");
+
+                    b.Property<bool>("IsPrivate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_private");
+
+                    b.Property<string>("Loan")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("loan");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -168,6 +246,11 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("owner_user_id");
+
+                    b.Property<string>("PayeeUpiId")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("payee_upi_id");
 
                     b.Property<string>("PaymentMethod")
                         .HasColumnType("text")
@@ -239,6 +322,11 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_exception");
 
+                    b.Property<decimal?>("MinimumDue")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("minimum_due");
+
                     b.HasKey("AccountId", "Id")
                         .HasName("pk_bill_occurrences");
 
@@ -246,6 +334,42 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasDatabaseName("ix_bill_occurrences_account_id_bill_id");
 
                     b.ToTable("bill_occurrences", (string)null);
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.Budget", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Category")
+                        .HasColumnType("text")
+                        .HasColumnName("category");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<decimal>("MonthlyLimit")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("monthly_limit");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("AccountId", "Id")
+                        .HasName("pk_budgets");
+
+                    b.ToTable("budgets", (string)null);
                 });
 
             modelBuilder.Entity("LifeMaintenance.Core.Entities.CustomReminder", b =>
@@ -262,6 +386,10 @@ namespace LifeMaintenance.Infrastructure.Migrations
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date")
                         .HasColumnName("date");
+
+                    b.Property<bool>("IsPrivate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_private");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(2000)
@@ -380,6 +508,80 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasDatabaseName("ix_households_account_id");
 
                     b.ToTable("households", (string)null);
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.HouseholdDocument", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("CreatedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("created_on");
+
+                    b.Property<DateOnly?>("ExpiresOn")
+                        .HasColumnType("date")
+                        .HasColumnName("expires_on");
+
+                    b.Property<string>("File")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("file");
+
+                    b.Property<string>("HolderUserId")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("holder_user_id");
+
+                    b.Property<bool>("IsPrivate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_private");
+
+                    b.Property<DateOnly?>("IssuedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("issued_on");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("Number")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("number");
+
+                    b.Property<string>("OwnerUserId")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("owner_user_id");
+
+                    b.PrimitiveCollection<int[]>("ReminderDaysBefore")
+                        .IsRequired()
+                        .HasColumnType("integer[]")
+                        .HasColumnName("reminder_days_before");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("title");
+
+                    b.HasKey("AccountId", "Id")
+                        .HasName("pk_documents");
+
+                    b.ToTable("documents", (string)null);
                 });
 
             modelBuilder.Entity("LifeMaintenance.Core.Entities.MaintenanceRecord", b =>
@@ -599,21 +801,47 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("email");
 
+                    b.Property<int>("FailedPinAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_pin_attempts");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("name");
 
+                    b.Property<DateTimeOffset?>("PinChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pin_changed_at");
+
+                    b.Property<string>("PinHash")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("pin_hash");
+
+                    b.Property<DateTimeOffset?>("PinLockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pin_locked_until");
+
                     b.Property<string>("Relationship")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("relationship");
 
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("role");
+
                     b.Property<decimal?>("Salary")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("salary");
+
+                    b.Property<DateTimeOffset?>("TourSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("tour_seen_at");
 
                     b.HasKey("AccountId", "Id")
                         .HasName("pk_profiles");
@@ -681,6 +909,10 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("folio");
+
+                    b.Property<bool>("IsPrivate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_private");
 
                     b.Property<string>("Kind")
                         .IsRequired()
@@ -820,6 +1052,10 @@ namespace LifeMaintenance.Infrastructure.Migrations
                     b.Property<DateOnly>("CreatedOn")
                         .HasColumnType("date")
                         .HasColumnName("created_on");
+
+                    b.Property<bool>("IsPrivate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_private");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -973,6 +1209,19 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("import_batch_id");
 
+                    b.Property<bool>("IsPrivate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_private");
+
+                    b.Property<string>("LinkedPaymentId")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("linked_payment_id");
+
+                    b.Property<bool>("MatchDismissed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("match_dismissed");
+
                     b.Property<string>("MerchantNormalised")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -1046,6 +1295,10 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("fuel_type");
+
+                    b.Property<bool>("IsPrivate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_private");
 
                     b.Property<string>("MakeModel")
                         .IsRequired()
@@ -1153,6 +1406,16 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasConstraintName("fk_settings_accounts_account_id");
                 });
 
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.ActivityEntry", b =>
+                {
+                    b.HasOne("LifeMaintenance.Core.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_activity_accounts_account_id");
+                });
+
             modelBuilder.Entity("LifeMaintenance.Core.Entities.Bill", b =>
                 {
                     b.HasOne("LifeMaintenance.Core.Entities.Account", null)
@@ -1171,6 +1434,16 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_bill_occurrences_accounts_account_id");
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.Budget", b =>
+                {
+                    b.HasOne("LifeMaintenance.Core.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_budgets_accounts_account_id");
                 });
 
             modelBuilder.Entity("LifeMaintenance.Core.Entities.CustomReminder", b =>
@@ -1201,6 +1474,16 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_households_accounts_account_id");
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.HouseholdDocument", b =>
+                {
+                    b.HasOne("LifeMaintenance.Core.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_documents_accounts_account_id");
                 });
 
             modelBuilder.Entity("LifeMaintenance.Core.Entities.MaintenanceRecord", b =>

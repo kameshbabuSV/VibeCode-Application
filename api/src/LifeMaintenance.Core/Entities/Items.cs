@@ -4,11 +4,21 @@ namespace LifeMaintenance.Core.Entities;
 /// Owner = whose item it is (can delete / transfer it); Responsible = who pays or handles it.
 /// Everything on a login is visible to every profile; there are no private records.
 /// </summary>
-public abstract class OwnedItem : Record
+public abstract class OwnedItem : Record, IPrivatable
 {
     public string CreatedByUserId { get; set; } = "";
     public string OwnerUserId { get; set; } = "";
     public string ResponsibleUserId { get; set; } = "";
+    public bool IsPrivate { get; set; }
+    string IPrivatable.PrivateTo => OwnerUserId;
+}
+
+/// <summary>A record its owner can mark private: then only that profile sees it (the admin included).</summary>
+public interface IPrivatable : IRecord
+{
+    bool IsPrivate { get; }
+    /// <summary>The profile that sees a private record.</summary>
+    string PrivateTo { get; }
 }
 
 public class Bill : OwnedItem
@@ -25,6 +35,30 @@ public class Bill : OwnedItem
     public string? Notes { get; set; }
     public BillStatus Status { get; set; } = BillStatus.Active;
     public DateOnly CreatedOn { get; set; }
+    /// <summary>Optional: the payee's UPI ID, so "Pay" can open a UPI app with the amount filled in.</summary>
+    public string? PayeeUpiId { get; set; }
+    /// <summary>Loan / EMI bills: what was borrowed, so the app can show what's left.</summary>
+    public LoanDetails? Loan { get; set; }
+    /// <summary>Credit card bills: card details for the statement view.</summary>
+    public CardDetails? Card { get; set; }
+}
+
+public class LoanDetails
+{
+    public decimal Principal { get; set; }
+    /// <summary>Yearly interest rate in percent, e.g. 8.5.</summary>
+    public decimal AnnualRate { get; set; }
+    public int TenureMonths { get; set; }
+    /// <summary>EMIs already paid before the bill was added to the app.</summary>
+    public int PaidBefore { get; set; }
+    public string? Lender { get; set; }
+}
+
+public class CardDetails
+{
+    public string? Last4 { get; set; }
+    public decimal? CreditLimit { get; set; }
+    public string? Issuer { get; set; }
 }
 
 public class RecurrenceRule
@@ -45,6 +79,8 @@ public class BillOccurrence : Record
     public decimal AmountDue { get; set; }
     public bool Estimated { get; set; }
     public bool IsException { get; set; }
+    /// <summary>Credit card statements: the minimum amount due (the statement total is AmountDue).</summary>
+    public decimal? MinimumDue { get; set; }
 }
 
 public class Subscription : OwnedItem
@@ -168,12 +204,14 @@ public class SavingsTransaction : Record
     public string? Note { get; set; }
 }
 
-public class CustomReminder : Record
+public class CustomReminder : Record, IPrivatable
 {
     public string Title { get; set; } = "";
     public DateOnly Date { get; set; }
     public string? Notes { get; set; }
     public string OwnerUserId { get; set; } = "";
+    public bool IsPrivate { get; set; }
+    string IPrivatable.PrivateTo => OwnerUserId;
 }
 
 /// <summary>Completed / dismissed state for a derived reminder. Id is the reminder's key, e.g. "bill:b_rent_2026-12-05".</summary>
@@ -184,8 +222,10 @@ public class ReminderResolution : Record
 
 // ---- UPI payments
 
-public class UpiTransaction : Record
+public class UpiTransaction : Record, IPrivatable
 {
+    public bool IsPrivate { get; set; }
+    string IPrivatable.PrivateTo => PaidByUserId;
     public DateOnly Date { get; set; }
     public string? Time { get; set; }
     /// <summary>The statement's original narration, never altered.</summary>
@@ -204,6 +244,57 @@ public class UpiTransaction : Record
     public string PaidByUserId { get; set; } = "";
     public string? Note { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>The bill or subscription payment this UPI payment was matched to.</summary>
+    public string? LinkedPaymentId { get; set; }
+    /// <summary>The user said it isn't a bill or subscription payment (stop suggesting matches).</summary>
+    public bool MatchDismissed { get; set; }
+}
+
+/// <summary>A monthly spending limit for one UPI category, or for all spending when Category is null.</summary>
+public class Budget : Record
+{
+    public UpiCategory? Category { get; set; }
+    public decimal MonthlyLimit { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>A household document with an optional expiry: passport, insurance policy, warranty, lease…</summary>
+public class HouseholdDocument : Record, IPrivatable
+{
+    public string Title { get; set; } = "";
+    public DocumentKind Kind { get; set; }
+    public string? Number { get; set; }
+    /// <summary>Whose document it is (a profile), if it belongs to one person.</summary>
+    public string? HolderUserId { get; set; }
+    public DateOnly? IssuedOn { get; set; }
+    public DateOnly? ExpiresOn { get; set; }
+    public int[] ReminderDaysBefore { get; set; } = [];
+    public string? Notes { get; set; }
+    public ReceiptFile? File { get; set; }
+    public string OwnerUserId { get; set; } = "";
+    public bool IsPrivate { get; set; }
+    string IPrivatable.PrivateTo => OwnerUserId;
+    public DateOnly CreatedOn { get; set; }
+}
+
+/// <summary>One line of the household's activity history ("Lekhaa paid Rent"). Written by the server.</summary>
+public class ActivityEntry : IAccountScoped
+{
+    public long Id { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public Guid AccountId { get; set; }
+    public DateTimeOffset At { get; set; }
+    public string ProfileId { get; set; } = "";
+    /// <summary>added, updated, deleted, paid, imported…</summary>
+    public string Action { get; set; } = "";
+    /// <summary>The collection, e.g. "bills".</summary>
+    public string Collection { get; set; } = "";
+    public string RecordId { get; set; } = "";
+    public string Label { get; set; } = "";
+    /// <summary>The money involved, if any (a payment, a fuel fill, an import's row count for "imported").</summary>
+    public decimal? Amount { get; set; }
+    /// <summary>Set for private records: only this profile sees the entry.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? PrivateTo { get; set; }
 }
 
 /// <summary>A remembered merchant → category rule, shared by the household.</summary>

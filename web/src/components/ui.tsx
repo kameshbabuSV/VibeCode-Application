@@ -1,4 +1,4 @@
-import { CalendarClock, Car, CreditCard, PiggyBank, Repeat, Trash2, Users, X, type LucideIcon } from 'lucide-react'
+import { CalendarClock, Car, CreditCard, FileText, PiggyBank, Repeat, Lock, Trash2, Users, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { Link } from 'react-router-dom'
 import { initials } from '../lib/format'
@@ -46,7 +46,7 @@ export function Button({
 // ---------------------------------------------------------------- Layout bits
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cx('rounded-xl border border-slate-200 bg-white shadow-xs', className)}>{children}</div>
+  return <div className={cx('min-w-0 rounded-xl border border-slate-200 bg-white shadow-xs', className)}>{children}</div>
 }
 
 export function CardHeader({ title, subtitle, action, icon: Icon }: { title: ReactNode; subtitle?: ReactNode; action?: ReactNode; icon?: LucideIcon }) {
@@ -151,6 +151,7 @@ export const moduleMeta: Record<ModuleKey, { label: string; tone: Tone; icon: Lu
   subscriptions: { label: 'Subscription', tone: 'violet', icon: Repeat, dot: 'bg-violet-500' },
   vehicles: { label: 'Vehicle', tone: 'amber', icon: Car, dot: 'bg-amber-500' },
   savings: { label: 'Savings', tone: 'emerald', icon: PiggyBank, dot: 'bg-emerald-500' },
+  documents: { label: 'Document', tone: 'sky', icon: FileText, dot: 'bg-sky-500' },
   reminders: { label: 'Reminder', tone: 'slate', icon: CalendarClock, dot: 'bg-slate-400' },
 }
 
@@ -176,6 +177,15 @@ export function StatusBadge({ status, partial }: { status: OccurrenceStatus; par
     default:
       return <Badge tone="slate">Upcoming</Badge>
   }
+}
+
+/** A lock next to an item only its owner can see. */
+export function PrivateMark() {
+  return (
+    <span title="Private — only you can see this" className="ml-1.5 inline-flex align-[-2px] text-violet-600">
+      <Lock className="size-3.5" aria-label="Private" />
+    </span>
+  )
 }
 
 export function SharedBadge() {
@@ -402,8 +412,8 @@ export function Modal({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[1px]" onClick={onClose} />
-      <div className={cx('relative flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-xl sm:rounded-2xl', size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-lg')}>
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
+      <div className={cx('relative flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white shadow-xl sm:rounded-2xl', size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-lg')}>
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
             {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
@@ -412,8 +422,8 @@ export function Modal({
             <X className="size-5" />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3 sm:rounded-b-2xl">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+        {footer && <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:rounded-b-2xl">{footer}</div>}
       </div>
     </div>
   )

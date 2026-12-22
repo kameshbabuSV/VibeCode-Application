@@ -12,6 +12,7 @@ const verbs: Record<ModuleKey, [you: string, other: string]> = {
   subscriptions: ['You pay', 'pays'],
   savings: ['You save', 'saves'],
   vehicles: ['You handle', 'handles'],
+  documents: ['You renew', 'renews'],
   reminders: ['You', ''],
 }
 

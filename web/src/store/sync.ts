@@ -1,7 +1,7 @@
 import { DATA_VERSION } from '../data/mock'
 import { apiFetch } from '../lib/api'
-import type { Account, AppData, Household, Id, ReminderResolution } from '../types'
-import { pickCurrentUser, type ChangeSet } from './syncDiff'
+import type { Account, AppData, Household, Id, ProfileRole, ReminderResolution } from '../types'
+import type { ChangeSet } from './syncDiff'
 
 // Sync with the API. The app keeps working on its own copy of the data (fast, and usable
 // offline) and sends what changed: every save compares the data with the last copy the server
@@ -13,16 +13,19 @@ interface Snapshot extends Omit<AppData, 'version' | 'currentUserId' | 'account'
   account: Account
   household?: Household
   reminderResolutions: { id: string; resolution: ReminderResolution }[]
+  /** The profile the data was read for (the one opened with its PIN). */
+  me: { profileId: Id; role: ProfileRole }
 }
 
-export async function fetchData(preferredUser?: Id): Promise<AppData> {
+/** Everything the opened profile may see. */
+export async function fetchData(): Promise<AppData> {
   const res = await apiFetch('/api/data')
   const s = (await res.json()) as Snapshot
   const household = s.household ?? null
   return {
     version: DATA_VERSION,
     account: s.account,
-    currentUserId: pickCurrentUser(s.users, household, preferredUser),
+    currentUserId: s.me.profileId,
     users: s.users,
     household,
     bills: s.bills,
@@ -41,6 +44,8 @@ export async function fetchData(preferredUser?: Id): Promise<AppData> {
     upiTransactions: s.upiTransactions,
     merchantMappings: s.merchantMappings,
     upiImports: s.upiImports,
+    budgets: s.budgets ?? [],
+    documents: s.documents ?? [],
   }
 }
 

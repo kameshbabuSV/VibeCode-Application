@@ -19,6 +19,8 @@ export const collections = [
   'upiTransactions',
   'merchantMappings',
   'upiImports',
+  'budgets',
+  'documents',
 ] as const satisfies readonly (keyof AppData)[]
 
 type RecordChanges = { upsert: unknown[]; delete: Id[] }
@@ -41,7 +43,8 @@ function stable(value: unknown): string {
   )
 }
 
-function diffRecords<T extends { id: Id }>(before: T[], after: T[]): RecordChanges | null {
+function diffRecords<T extends { id: Id }>(before: T[] = [], after: T[] = []): RecordChanges | null {
+  // A collection missing from a copy saved by an older version of the app counts as empty.
   const old = new Map(before.map((r) => [r.id, stable(r)]))
   const upsert = after.filter((r) => old.get(r.id) !== stable(r))
   const kept = new Set(after.map((r) => r.id))
@@ -61,8 +64,8 @@ export function diff(base: AppData, next: AppData): ChangeSet | null {
     }
   }
   const res = diffRecords(
-    Object.entries(base.reminderResolutions).map(([id, resolution]) => ({ id, resolution })),
-    Object.entries(next.reminderResolutions).map(([id, resolution]) => ({ id, resolution })),
+    Object.entries(base.reminderResolutions ?? {}).map(([id, resolution]) => ({ id, resolution })),
+    Object.entries(next.reminderResolutions ?? {}).map(([id, resolution]) => ({ id, resolution })),
   )
   if (res) {
     changes.reminderResolutions = res as ChangeSet['reminderResolutions']
@@ -125,10 +128,10 @@ export function mergeDeviceData(server: AppData, device: AppData): AppData {
   let added = false
   const merged: AppData = { ...server }
   for (const c of itemCollections) {
-    const have = new Set((server[c] as { id: Id }[]).map((r) => r.id))
-    const extra = (device[c] as { id: Id }[]).filter((r) => !have.has(r.id)).map(remap)
+    const have = new Set(((server[c] ?? []) as { id: Id }[]).map((r) => r.id))
+    const extra = ((device[c] ?? []) as { id: Id }[]).filter((r) => !have.has(r.id)).map(remap)
     if (extra.length) {
-      ;(merged as unknown as Record<string, unknown[]>)[c] = [...(server[c] as unknown[]), ...extra]
+      ;(merged as unknown as Record<string, unknown[]>)[c] = [...((server[c] ?? []) as unknown[]), ...extra]
       added = true
     }
   }

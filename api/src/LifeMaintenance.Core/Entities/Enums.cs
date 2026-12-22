@@ -33,3 +33,5 @@ public enum UpiCategory { Food, Groceries, Pharmacy, Fuel, Shopping, Bills, Heal
 public enum CategorySource { Manual, UserMapping, DefaultRule, Unresolved }
 public enum ReviewStatus { NeedsReview, Confirmed, Excluded }
 public enum UpiSourceType { Csv, Pdf, Manual }
+public enum ProfileRole { Admin, Member }
+public enum DocumentKind { Passport, IdCard, HealthInsurance, LifeInsurance, HomeInsurance, Warranty, Lease, Certificate, Other }

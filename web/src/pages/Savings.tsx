@@ -6,7 +6,7 @@ import { useSearchParams } from 'react-router-dom'
 import { ContributionModal } from '../components/forms'
 import { RowMenu } from '../components/RowMenu'
 import { GoalFormModal } from '../components/savingsForms'
-import { Badge, Button, Card, CardHeader, EmptyState, Field, Modal, MoneyInput, PageHeader, Person, ProgressBar, StatCard, cx, useConfirm } from '../components/ui'
+import { Badge, Button, Card, CardHeader, EmptyState, Field, Modal, MoneyInput, PageHeader, Person, ProgressBar, StatCard, cx, useConfirm, PrivateMark } from '../components/ui'
 import { addMonths, formatDate, formatDateLong, formatMonth, relativeDay, sameMonth, startOfMonth } from '../lib/dates'
 import { money, savingsKindLabel } from '../lib/format'
 import { goalProgress, isSip, sipSummary } from '../lib/selectors'
@@ -176,7 +176,10 @@ function GoalCard({ goal: g, selected, onSelect }: { goal: SavingsGoal; selected
   return (
     <button type="button" onClick={onSelect} className={cardClass(selected, g.status === 'completed')}>
       <div className="flex items-start justify-between gap-2">
-        <span className="font-medium text-slate-900">{g.name}</span>
+        <span className="font-medium text-slate-900">
+          {g.name}
+          {g.isPrivate && <PrivateMark />}
+        </span>
         {g.status === 'completed' ? (
           <Badge tone="emerald">Completed</Badge>
         ) : g.status === 'paused' ? (
@@ -207,7 +210,10 @@ function SipCard({ goal: g, selected, onSelect }: { goal: SavingsGoal; selected:
   return (
     <button type="button" onClick={onSelect} className={cardClass(selected, g.status === 'completed')}>
       <div className="flex items-start justify-between gap-2">
-        <span className="font-medium text-slate-900">{g.name}</span>
+        <span className="font-medium text-slate-900">
+          {g.name}
+          {g.isPrivate && <PrivateMark />}
+        </span>
         <span className="flex shrink-0 gap-1">
           {g.status === 'completed' ? <Badge>Stopped</Badge> : g.status === 'paused' ? <Badge tone="amber">Paused</Badge> : g.autoDebit && <Badge tone="blue">Auto-debit</Badge>}
         </span>

@@ -1,4 +1,4 @@
-// Domain types for the Life Maintenance UI.
+// Domain types for the LivSync UI.
 // These mirror the conceptual data model in the product plan (section 12) so the
 // mock store can later be replaced by calls to the ASP.NET Core API.
 // Dates are ISO calendar dates ("YYYY-MM-DD"); amounts are rupees.
@@ -21,6 +21,24 @@ export interface User {
   salary?: number
   /** How a member relates to the account owner, e.g. "Spouse". */
   relationship?: string
+  /** When this person finished or skipped the product tour (absent: show it on the dashboard). */
+  tourSeenAt?: string
+  /** The first profile on a login is the admin; everyone added later is a member. */
+  role?: ProfileRole
+  /** False for profiles from before PINs (their owner sets one when they next open it). */
+  hasPin?: boolean
+  /** Demo sign-in only: the PIN's hash, kept in this browser. Real logins keep PINs on the server. */
+  pinHash?: string
+  /** Demo sign-in only: when the PIN was last replaced with "Forgot PIN". */
+  pinChangedAt?: string
+}
+
+export type ProfileRole = 'admin' | 'member'
+
+/** Records their owner can hide from everyone else on the login (the admin included). */
+export interface Privacy {
+  /** Only the owner (for UPI payments: whoever paid) sees it. */
+  isPrivate?: boolean
 }
 
 export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP' | 'AED' | 'SGD' | 'AUD' | 'CAD' | 'JPY'
@@ -57,7 +75,7 @@ export interface Household {
  * and is visible to every profile on it; there are no private records.
  * Owner = whose item it is; Responsible = who pays / handles it.
  */
-export interface Ownership {
+export interface Ownership extends Privacy {
   createdByUserId: Id
   ownerUserId: Id
   responsibleUserId: Id
@@ -103,6 +121,28 @@ export interface Bill extends Ownership {
   notes?: string
   status: BillStatus
   createdOn: ISODate
+  /** Optional: the payee's UPI ID. When set, "Pay" can open a UPI app with the amount filled in. */
+  payeeUpiId?: string
+  /** Loan / EMI bills: what was borrowed, so the app can show what's left. */
+  loan?: LoanDetails
+  /** Credit card bills. */
+  card?: CardDetails
+}
+
+export interface LoanDetails {
+  principal: number
+  /** Yearly interest rate in percent, e.g. 8.5. */
+  annualRate: number
+  tenureMonths: number
+  /** EMIs already paid before the bill was added to the app. */
+  paidBefore: number
+  lender?: string
+}
+
+export interface CardDetails {
+  last4?: string
+  creditLimit?: number
+  issuer?: string
 }
 
 /** A single billing period of a bill. Exceptions apply to one occurrence only. */
@@ -115,6 +155,8 @@ export interface BillOccurrence {
   estimated: boolean
   /** True when the amount or due date was changed for this occurrence only. */
   isException: boolean
+  /** Credit card statements: the minimum amount due (the statement total is amountDue). */
+  minimumDue?: number
 }
 
 export type BillingCycle = 'monthly' | 'quarterly' | 'half-yearly' | 'yearly'
@@ -266,7 +308,7 @@ export interface SavingsTransaction {
   note?: string
 }
 
-export interface CustomReminder {
+export interface CustomReminder extends Privacy {
   id: Id
   title: string
   date: ISODate
@@ -313,7 +355,7 @@ export type CategorySource = 'manual' | 'user-mapping' | 'default-rule' | 'unres
 /** Only confirmed (and included) rows count towards totals. */
 export type ReviewStatus = 'needs-review' | 'confirmed' | 'excluded'
 
-export interface UpiTransaction {
+export interface UpiTransaction extends Privacy {
   id: Id
   /** Date of payment (time kept separately when the statement has it). */
   date: ISODate
@@ -337,6 +379,50 @@ export interface UpiTransaction {
   paidByUserId: Id
   note?: string
   createdAt: string
+  /** The bill or subscription payment this UPI payment was matched to. */
+  linkedPaymentId?: Id
+  /** The user said it isn't a bill or subscription payment (stop suggesting matches). */
+  matchDismissed?: boolean
+}
+
+/** A monthly spending limit for one UPI category, or for all spending when category is absent. */
+export interface Budget {
+  id: Id
+  category?: UpiCategory
+  monthlyLimit: number
+  createdByUserId: Id
+  updatedAt: string
+}
+
+export type DocumentKind = 'passport' | 'id-card' | 'health-insurance' | 'life-insurance' | 'home-insurance' | 'warranty' | 'lease' | 'certificate' | 'other'
+
+/** Passport, insurance policy, warranty, lease… with an optional expiry. */
+export interface HouseholdDocument extends Privacy {
+  id: Id
+  title: string
+  kind: DocumentKind
+  number?: string
+  /** Whose document it is, if it belongs to one person. */
+  holderUserId?: Id
+  issuedOn?: ISODate
+  expiresOn?: ISODate
+  reminderDaysBefore: number[]
+  notes?: string
+  file?: ReceiptFile
+  ownerUserId: Id
+  createdOn: ISODate
+}
+
+/** One line of the household's history, written by the server. */
+export interface ActivityEntry {
+  id: number
+  at: string
+  profileId: Id
+  action: string
+  collection: string
+  recordId: string
+  label: string
+  amount?: number
 }
 
 /** A remembered merchant → category rule, shared by the household. */
@@ -381,4 +467,6 @@ export interface AppData {
   upiTransactions: UpiTransaction[]
   merchantMappings: MerchantMapping[]
   upiImports: UpiImportBatch[]
+  budgets: Budget[]
+  documents: HouseholdDocument[]
 }

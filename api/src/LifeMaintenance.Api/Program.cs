@@ -3,6 +3,7 @@ using LifeMaintenance.Api.Auth;
 using LifeMaintenance.Api.Endpoints;
 using LifeMaintenance.Api.Storage;
 using LifeMaintenance.Infrastructure;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
@@ -19,6 +20,8 @@ if (!string.IsNullOrEmpty(connectionString) && builder.Configuration["Database:P
 }
 
 builder.Services.AddScoped<CurrentAccount>();
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<ProfileTokens>();
 builder.Services.AddScoped<IAccountContext>(sp => sp.GetRequiredService<CurrentAccount>());
 builder.Services.AddDbContext<AppDbContext>(o =>
 {
@@ -41,7 +44,7 @@ var webOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>(
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(webOrigins)
     .AllowAnyMethod()
-    .WithHeaders("Authorization", "Content-Type")));
+    .WithHeaders("Authorization", "Content-Type", ProfileTokens.Header)));
 
 var app = builder.Build();
 
@@ -77,6 +80,7 @@ app.MapGet("/api/health", async (AppDbContext db) =>
     return Results.Ok(new { status = "ok", database, receipts = app.Services.GetRequiredService<SupabaseOptions>().SecretKey is { Length: > 0 } });
 }).WithTags("Health");
 
+app.MapProfileEndpoints();
 app.MapDataEndpoints();
 app.MapReceiptEndpoints();
 

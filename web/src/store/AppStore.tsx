@@ -1,20 +1,22 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { createEmptyData, createMockData, DATA_VERSION } from '../data/mock'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createEmptyData, createMockData } from '../data/mock'
 import { todayISO } from '../lib/dates'
 import { newId } from '../lib/format'
 import { timezoneForCurrency } from '../lib/locale'
 import { nextRenewal } from '../lib/recurrence'
 import { syncOccurrences } from '../lib/selectors'
-import { Navigate } from 'react-router-dom'
 import { useAuth } from './Auth'
 import { apiAvailable, ApiError } from '../lib/api'
 import { deleteReceipt } from '../lib/receipts'
 import { fetchData, pushChanges } from './sync'
 import { diff, mergeDeviceData } from './syncDiff'
+import { useProfileSession } from './ProfileGate'
+import { baseKey, cacheKey, changePinRemote, hashPin, PinError, readBase, readCache, visibleTo } from './profiles'
 import type {
+  HouseholdDocument,
   AppData,
   CurrencyCode,
-  HouseholdMember,
+  DashboardScope,
   Bill,
   BillStatus,
   CustomReminder,
@@ -42,22 +44,10 @@ import type {
   ReviewStatus,
 } from '../types'
 
-// The mock store stands in for the ASP.NET Core API. Each action maps to an
-// endpoint we expect to build (e.g. recordPayment → POST /api/recurring-items/{id}/payments).
-
-// Each login account has its own dataset, like a tenant on the server.
-const storageKey = (accountId: Id) => `life-maintenance:mock-data:${accountId}`
+// Holds the opened profile's data. Real logins sync it with the API (see sync.ts); the demo
+// sign-in keeps it in this browser.
 
 export type ProfileInput = Pick<User, 'name' | 'color' | 'avatar' | 'salary' | 'relationship'> & { email?: string }
-
-/** Everything the first-login Configure flow collects. Maps to POST /api/account/setup. */
-export interface AccountSetupInput {
-  profile: ProfileInput
-  currency: CurrencyCode
-  timezone: string
-  householdName: string
-  members: ProfileInput[]
-}
 
 export type ResponsibleKind = 'bills' | 'subscriptions' | 'vehicles' | 'savingsGoals'
 
@@ -80,9 +70,22 @@ export interface PaymentInput {
 }
 
 /** A UPI row ready to save (from an import preview or the manual form). */
+export type DocumentInput = Omit<HouseholdDocument, 'id' | 'createdOn'>
 export type UpiTransactionInput = Omit<UpiTransaction, 'id' | 'createdAt' | 'importBatchId'>
 
 /** Where this device's data stands against the server. "local" = demo sign-in, nothing is synced. */
+/**
+ * Keeps a copy in this browser. If storage is full, the app carries on: the copy in memory and the
+ * server still have everything, only reopening the app offline would show older data.
+ */
+function keepCopy(key: string, data: AppData) {
+  try {
+    localStorage.setItem(key, JSON.stringify(data))
+  } catch (e) {
+    console.warn(`Couldn't keep a copy in this browser (${key})`, e)
+  }
+}
+
 export type SyncStatus = 'local' | 'synced' | 'saving' | 'offline' | 'error'
 
 export interface SyncInfo {
@@ -96,14 +99,23 @@ export interface SyncInfo {
 interface Store {
   today: ISODate
   sync: SyncInfo
-  /** The account's full dataset. */
+  /** The login's data as the opened profile may see it (other people's private items left out). */
   raw: AppData
-  /** Same as `raw`: every profile on a login sees everything in the household. */
+  /** Same as `raw`. */
   data: AppData
+  /** The admin (the login's first profile) manages people and household settings. */
+  isAdmin: boolean
+  /** Back to the profile picker. */
+  switchProfile(): void
+  /** This profile's dashboard focus (kept on this device). */
+  dashboardScope: DashboardScope
+  setDashboardScope(scope: DashboardScope): void
+  /** Changes the open profile's own PIN. Throws PinError("wrong-pin") if the current PIN is wrong. */
+  changeMyPin(currentPin: string, pin: string): Promise<void>
   saveBill(input: BillInput, id?: Id): Id
   setBillStatus(id: Id, status: BillStatus): void
   recordPayment(input: PaymentInput): void
-  updateOccurrence(occurrenceId: Id, change: { amountDue?: number; dueDate?: ISODate }): void
+  updateOccurrence(occurrenceId: Id, change: { amountDue?: number; dueDate?: ISODate; minimumDue?: number }): void
   saveSubscription(input: SubscriptionInput, id?: Id): Id
   setSubscriptionStatus(id: Id, status: SubscriptionStatus): void
   /** Permanently removes a subscription and its renewal history. */
@@ -115,9 +127,17 @@ interface Store {
   /** Saves confirmed rows from a statement import as one batch. Returns how many were saved. */
   importUpiTransactions(fileName: string, rows: UpiTransactionInput[]): number
   addUpiTransaction(input: UpiTransactionInput): void
-  /** Changing the category marks it as chosen by the user. */
-  updateUpiTransactions(ids: Id[], patch: { category?: UpiCategory; reviewStatus?: ReviewStatus; note?: string }): void
+  /** Changing the category marks it as chosen by the user. Only the payer can make a row private. */
+  updateUpiTransactions(ids: Id[], patch: { category?: UpiCategory; reviewStatus?: ReviewStatus; note?: string; isPrivate?: boolean }): void
   deleteUpiTransactions(ids: Id[]): void
+  /** Records a UPI payment as the payment of a bill period or a subscription renewal. */
+  linkUpiPayment(txId: Id, target: { kind: 'bill'; occurrenceId: Id } | { kind: 'subscription'; subscriptionId: Id }): void
+  /** "Not a bill payment": stop suggesting matches for these UPI payments. */
+  dismissUpiMatches(ids: Id[]): void
+  /** Sets monthly budgets; a limit of 0 removes that budget. No category = all spending. */
+  saveBudgets(entries: { category?: UpiCategory; monthlyLimit: number }[]): void
+  saveDocument(input: DocumentInput, id?: Id): Id
+  deleteDocument(id: Id): void
   /** Remembers merchant → category for future imports, and applies it to rows of that merchant still waiting for review. */
   rememberMerchant(merchantKey: string, category: UpiCategory): void
   updateMerchantMapping(id: Id, patch: Partial<Pick<MerchantMapping, 'category' | 'isActive'>>): void
@@ -137,18 +157,15 @@ interface Store {
   resolveReminder(id: string, resolution: ReminderResolution | null): void
   addCustomReminder(r: Omit<CustomReminder, 'id' | 'ownerUserId'>): void
   updateSettings(patch: Partial<Settings>): void
-  switchUser(id: Id): void
-  /** First-login setup: creates the owner's profile, member profiles and account preferences. */
-  completeSetup(input: AccountSetupInput): void
-  /** Edits the current profile. Changing currency also moves the time zone to that currency's default. */
+  /** Edits the current profile. The admin may also change the currency (which moves the time zone to that currency's default). */
+  /** The open profile has finished or skipped the product tour. */
+  markTourSeen(): void
   updateProfile(input: { profile: Partial<Pick<User, 'relationship' | 'email'>> & Pick<User, 'name' | 'avatar' | 'color' | 'salary'>; currency: CurrencyCode }): void
   renameHousehold(name: string): void
-  /** Changes who is responsible for a bill, subscription, vehicle or savings goal. */
+  /** Changes who is responsible for a bill, subscription, vehicle or savings goal (not for private ones). */
   setResponsible(kind: ResponsibleKind, id: Id, userId: Id): void
   /** Transfers ownership of a bill, subscription, vehicle or savings goal to another member. */
   setOwner(kind: ResponsibleKind, id: Id, userId: Id): void
-  /** Adds a profile to this login (and creates the household if this is the first member). */
-  addMember(input: ProfileInput): void
   // Permanent deletes. The UI confirms first and only offers them to the record's owner.
   deleteBill(id: Id): void
   deleteSavingsGoal(id: Id): void
@@ -157,59 +174,54 @@ interface Store {
   deleteMaintenance(id: Id): void
   deleteVehicleDocument(id: Id): void
   deleteCustomReminder(id: Id): void
-  /** Removes a member's profile from the login. Their items pass to the household owner. */
+  /** Admin only: removes a member's profile. Their shared items pass to the admin; their private items are deleted. */
   removeMember(userId: Id): void
   resetDemo(): void
 }
 
 const StoreContext = createContext<Store | null>(null)
 
-/** This device's saved copy of the account's data, if any. */
-function readCache(accountId: Id): AppData | null {
-  try {
-    const raw = localStorage.getItem(storageKey(accountId))
-    if (raw) {
-      const parsed = JSON.parse(raw) as AppData
-      if (parsed.version === DATA_VERSION)
-        // Collections added after this data was saved start empty (no reset needed).
-        return { ...parsed, upiTransactions: parsed.upiTransactions ?? [], merchantMappings: parsed.merchantMappings ?? [], upiImports: parsed.upiImports ?? [] }
-    }
-  } catch {
-    // corrupt storage — treat as no copy
-  }
-  return null
-}
-
-// The last copy of the data the server confirmed. Comparing it with the current data gives the
-// changes still to send, so edits made offline (even across a reload) are sent when back online.
-const baseKey = (accountId: Id) => `life-maintenance:synced:${accountId}`
-
-function readBase(accountId: Id): AppData | null {
-  try {
-    const raw = localStorage.getItem(baseKey(accountId))
-    return raw ? (JSON.parse(raw) as AppData) : null
-  } catch {
-    return null
-  }
-}
-
 /** How often an open app checks the server for changes made on other devices. */
 const REFRESH_MS = 60_000
 const RETRY_MS = 15_000
 
-/** Holds the signed-in account's data. Re-mount it (via `key`) when the account changes. */
+/**
+ * Real logins used to keep one copy per login; now each profile has its own (they see different
+ * private items). The admin's profile inherits the old copy, including edits not yet sent.
+ */
+function adoptOldCopy(accountId: Id, profileId: Id) {
+  const old = localStorage.getItem(cacheKey(accountId))
+  if (old && !localStorage.getItem(cacheKey(accountId, profileId))) {
+    localStorage.setItem(cacheKey(accountId, profileId), old)
+    const oldBase = localStorage.getItem(baseKey(accountId))
+    if (oldBase) localStorage.setItem(baseKey(accountId, profileId), oldBase)
+  }
+  localStorage.removeItem(cacheKey(accountId))
+  localStorage.removeItem(baseKey(accountId))
+}
+
+/** Holds the opened profile's data. Re-mount it (via `key`) when the login or profile changes. */
 export function AppStoreProvider({ children }: { children: ReactNode }) {
   const { session, mode } = useAuth()
+  const profile = useProfileSession()
+  const profileId = profile.profileId
   const accountId = session?.accountId ?? 'signed-out'
   const email = session?.email ?? ''
   const seed = session?.seed ?? 'empty'
   // Real sign-ins keep their data on the server; the demo sign-in keeps it in this browser only.
   const remote = mode === 'supabase' && apiAvailable && !!session
+  // Real logins: one copy per profile. Demo: one copy holds every profile (filtered for display).
+  const dataKey = remote ? cacheKey(accountId, profileId) : cacheKey(accountId)
+  const syncedKey = baseKey(accountId, profileId)
   const [today] = useState(todayISO)
   const [raw, setRawState] = useState<AppData | null>(() => {
-    const cached = readCache(accountId)
-    if (remote) return cached
-    return cached ?? (seed === 'demo' ? createMockData(today) : createEmptyData(email))
+    if (remote) {
+      if (profile.isAdmin) adoptOldCopy(accountId, profileId)
+      const cached = readCache(dataKey)
+      return cached && { ...cached, currentUserId: profileId }
+    }
+    const local = readCache(dataKey) ?? (seed === 'demo' ? createMockData(today) : createEmptyData(email))
+    return { ...local, currentUserId: profileId }
   })
   const [syncState, setSyncState] = useState<{ status: SyncStatus; message?: string }>({ status: remote ? 'synced' : 'local' })
   const [loadError, setLoadError] = useState('')
@@ -220,8 +232,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (session && raw) localStorage.setItem(storageKey(accountId), JSON.stringify(raw))
-  }, [raw, session, accountId])
+    if (session && raw) keepCopy(dataKey, raw)
+  }, [raw, session, dataKey])
 
   // ---- sync with the server (real sign-ins only)
   // Latest data for the sync callbacks (which run from timers and events, outside render).
@@ -233,7 +245,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     rawRef.current = data
     setRawState(data)
   }
-  const baseRef = useRef<AppData | null>(remote ? readBase(accountId) : null)
+  const baseRef = useRef<AppData | null>(remote ? readBase(syncedKey) : null)
   const busy = useRef(false)
   // Lets syncNow schedule itself again from a timer.
   const again = useRef<() => Promise<void>>(async () => {})
@@ -242,17 +254,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const setBase = useCallback(
     (data: AppData) => {
       baseRef.current = data
-      localStorage.setItem(baseKey(accountId), JSON.stringify(data))
+      keepCopy(syncedKey, data)
     },
-    [accountId],
+    [syncedKey],
   )
 
+  const { lock } = profile
   const failed = useCallback((e: unknown) => {
-    const status = e instanceof ApiError ? e.status : 0
+    // The server no longer accepts this profile (expired, or removed by the admin): pick again.
+    if (e instanceof ApiError && e.code === 'profile-required') return lock()
+    if (!(e instanceof ApiError)) {
+      // A problem in this app after the server answered, not a connection problem: say what it was.
+      console.error('Sync failed', e)
+      return setSyncState({ status: 'error', message: e instanceof Error ? e.message : String(e) })
+    }
     // No connection, server down, or signed-out token: keep the changes and try again later.
-    if (status === 0 || status === 401 || status === 408 || status === 429 || status >= 500) setSyncState({ status: 'offline' })
-    else setSyncState({ status: 'error', message: e instanceof Error ? e.message : 'The server refused the change.' })
-  }, [])
+    const status = e.status
+    if (status === 0 || status === 401 || status === 408 || status === 429 || status >= 500) setSyncState({ status: 'offline', message: e.message })
+    else setSyncState({ status: 'error', message: e.message || 'The server refused the change.' })
+  }, [lock])
 
   const syncNow = useCallback(async () => {
     if (!remote || busy.current) return
@@ -272,9 +292,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       // 2. Fetch the server's copy (changes from other devices).
       const before = rawRef.current
-      const server = await fetchData(before?.currentUserId)
+      const server = await fetchData()
       if (rawRef.current !== before) {
         // Edited while we were fetching: send that first, then refresh again.
+        setSyncState({ status: 'saving' })
         timer.current = window.setTimeout(() => void again.current(), 500)
         return
       }
@@ -282,7 +303,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         // First sync on this device: bring over anything it holds that the server doesn't.
         const merged = mergeDeviceData(server, before)
         setBase(server)
-        replaceData(merged)
+        replaceData(merged.currentUserId === server.currentUserId ? merged : { ...merged, currentUserId: server.currentUserId })
         if (merged !== server) timer.current = window.setTimeout(() => void again.current(), 0)
       } else {
         setBase(server)
@@ -329,6 +350,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [raw, remote, syncNow])
 
   const stamp = () => new Date().toISOString()
+  const isAdmin = profile.isAdmin
+
+  /**
+   * A private item belongs to whoever marked it, so its owner and responsible person are them.
+   * Only an item's owner may make it private (nobody can hide someone else's bill from them).
+   */
+  const own = <T extends Ownership>(next: T, existing: T | undefined, me: Id): T => {
+    if (!next.isPrivate) return next
+    if (existing && !existing.isPrivate && existing.ownerUserId !== me) return { ...next, isPrivate: false }
+    return { ...next, ownerUserId: me, responsibleUserId: me }
+  }
 
   /** Deleting payments (with their bill or subscription) also deletes their receipt files from storage. */
   const deleteReceiptsOf = useCallback(
@@ -344,9 +376,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const billId = id ?? newId('b')
       setRaw((s) => {
         const existing = s.bills.find((b) => b.id === billId)
-        const bill: Bill = existing
-          ? { ...existing, ...input }
-          : { ...input, id: billId, createdOn: today, createdByUserId: s.currentUserId }
+        const bill: Bill = own(
+          existing ? { ...existing, ...input } : { ...input, id: billId, createdOn: today, createdByUserId: s.currentUserId },
+          existing,
+          s.currentUserId,
+        )
         const others = s.occurrences.filter((o) => o.billId !== billId)
         const mine = s.occurrences.filter((o) => o.billId === billId)
         return {
@@ -402,12 +436,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     })
   }, [setRaw])
 
-  const updateOccurrence = useCallback((occurrenceId: Id, change: { amountDue?: number; dueDate?: ISODate }) => {
+  const updateOccurrence = useCallback((occurrenceId: Id, change: { amountDue?: number; dueDate?: ISODate; minimumDue?: number }) => {
     setRaw((s) => ({
       ...s,
       occurrences: s.occurrences.map((o) =>
         o.id === occurrenceId
-          ? { ...o, ...change, isException: true, estimated: change.amountDue !== undefined ? false : o.estimated }
+          ? { ...o, ...change, minimumDue: 'minimumDue' in change ? change.minimumDue : o.minimumDue, isException: true, estimated: change.amountDue !== undefined ? false : o.estimated }
           : o,
       ),
     }))
@@ -425,16 +459,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
               : existing.priceHistory
           return {
             ...s,
-            subscriptions: s.subscriptions.map((x) => (x.id === subId ? { ...existing, ...input, priceHistory } : x)),
+            subscriptions: s.subscriptions.map((x) => (x.id === subId ? own({ ...existing, ...input, priceHistory }, existing, s.currentUserId) : x)),
           }
         }
-        const sub: Subscription = {
-          ...input,
-          id: subId,
-          createdOn: today,
-          createdByUserId: s.currentUserId,
-          priceHistory: [{ effectiveOn: today, price: input.price }],
-        }
+        const sub: Subscription = own(
+          { ...input, id: subId, createdOn: today, createdByUserId: s.currentUserId, priceHistory: [{ effectiveOn: today, price: input.price }] },
+          undefined,
+          s.currentUserId,
+        )
         return { ...s, subscriptions: [...s.subscriptions, sub] }
       })
       return subId
@@ -504,8 +536,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const goalId = id ?? newId('g')
       setRaw((s) => {
         const existing = s.savingsGoals.find((g) => g.id === goalId)
-        if (existing) return { ...s, savingsGoals: s.savingsGoals.map((g) => (g.id === goalId ? { ...existing, ...input } : g)) }
-        const goal: SavingsGoal = { ...input, id: goalId, status: 'active', createdOn: today, createdByUserId: s.currentUserId }
+        if (existing) return { ...s, savingsGoals: s.savingsGoals.map((g) => (g.id === goalId ? own({ ...existing, ...input }, existing, s.currentUserId) : g)) }
+        const goal: SavingsGoal = own({ ...input, id: goalId, status: 'active', createdOn: today, createdByUserId: s.currentUserId }, undefined, s.currentUserId)
         const opening: SavingsTransaction[] = initialSaved
           ? [{ id: newId('t'), goalId, type: 'contribution', amount: initialSaved, date: today, byUserId: s.currentUserId, note: 'Already saved when the goal was created' }]
           : []
@@ -526,8 +558,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const vehicleId = id ?? newId('v')
     setRaw((s) => {
       const existing = s.vehicles.find((v) => v.id === vehicleId)
-      if (existing) return { ...s, vehicles: s.vehicles.map((v) => (v.id === vehicleId ? { ...existing, ...input } : v)) }
-      return { ...s, vehicles: [...s.vehicles, { ...input, id: vehicleId, createdByUserId: s.currentUserId }] }
+      if (existing) return { ...s, vehicles: s.vehicles.map((v) => (v.id === vehicleId ? own({ ...existing, ...input }, existing, s.currentUserId) : v)) }
+      return { ...s, vehicles: [...s.vehicles, own({ ...input, id: vehicleId, createdByUserId: s.currentUserId }, undefined, s.currentUserId)] }
     })
     return vehicleId
   }, [setRaw])
@@ -575,63 +607,44 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }))
   }, [setRaw])
 
+  // Household settings are the admin's (the server ignores anyone else's changes to them).
   const updateSettings = useCallback((patch: Partial<Settings>) => {
+    if (!isAdmin) return
     setRaw((s) => ({ ...s, settings: { ...s.settings, ...patch } }))
-  }, [setRaw])
+  }, [setRaw, isAdmin])
 
-  const switchUser = useCallback((id: Id) => setRaw((s) => ({ ...s, currentUserId: id })), [setRaw])
-
-  const completeSetup = useCallback(
-    (input: AccountSetupInput) => {
-      setRaw((s) => {
-        const ownerId = newId('u')
-        const owner: User = { ...input.profile, id: ownerId, email: input.profile.email || s.account.email }
-        const members: User[] = input.members.map((m) => ({ ...m, id: newId('u'), email: m.email ?? '' }))
-        const householdMembers: HouseholdMember[] = [
-          { userId: ownerId, role: 'owner', status: 'active', joinedOn: today },
-          ...members.map((m): HouseholdMember => ({ userId: m.id, role: 'member', status: 'active', joinedOn: today })),
-        ]
-        return {
-          ...s,
-          account: { ...s.account, configured: true, configuredOn: today },
-          currentUserId: ownerId,
-          users: [owner, ...members],
-          household: members.length
-            ? { id: newId('h'), name: input.householdName || 'Our household', contributionModel: 'assigned', members: householdMembers }
-            : null,
-          settings: { ...s.settings, currency: input.currency, timezone: input.timezone },
-        }
-      })
+  const changeMyPin = useCallback(
+    async (currentPin: string, pin: string) => {
+      if (remote) return changePinRemote(profileId, currentPin, pin)
+      // Demo sign-in: the PIN's hash is part of this browser's copy of the data.
+      const me = rawRef.current?.users.find((u) => u.id === profileId)
+      if (!me?.pinHash || (await hashPin(accountId, profileId, currentPin)) !== me.pinHash) throw new PinError('wrong-pin', 'Your current PIN is incorrect.')
+      const pinHash = await hashPin(accountId, profileId, pin)
+      setRaw((s) => ({ ...s, users: s.users.map((u) => (u.id === profileId ? { ...u, pinHash, hasPin: true } : u)) }))
     },
-    [setRaw, today],
+    [remote, profileId, accountId, setRaw],
   )
 
-  const addMember = useCallback(
-    (input: ProfileInput) => {
-      setRaw((s) => {
-        const userId = newId('u')
-        const member: HouseholdMember = { userId, role: 'member', status: 'active', joinedOn: today }
-        const household = s.household
-          ? { ...s.household, members: [...s.household.members, member] }
-          : {
-              id: newId('h'),
-              name: 'Our household',
-              contributionModel: 'assigned' as const,
-              members: [{ userId: s.currentUserId, role: 'owner' as const, status: 'active' as const, joinedOn: today }, member],
-            }
-        return { ...s, users: [...s.users, { ...input, id: userId, email: input.email ?? '' }], household }
-      })
+  // Dashboard focus is a personal preference, so it stays on this device, per profile.
+  const scopeKey = `life-maintenance:scope:${accountId}:${profileId}`
+  const [dashboardScope, setScopeState] = useState<DashboardScope>(() => (localStorage.getItem(scopeKey) as DashboardScope | null) ?? 'all')
+  const setDashboardScope = useCallback(
+    (scope: DashboardScope) => {
+      localStorage.setItem(scopeKey, scope)
+      setScopeState(scope)
     },
-    [setRaw, today],
+    [scopeKey],
   )
 
   const renameHousehold = useCallback((name: string) => {
+    if (!isAdmin) return
     setRaw((s) => (s.household ? { ...s, household: { ...s.household, name } } : s))
-  }, [setRaw])
+  }, [setRaw, isAdmin])
 
   const patchOwnership = useCallback((kind: ResponsibleKind, id: Id, patch: Partial<Ownership>) => {
     setRaw((s) => {
-      const fix = <T extends Ownership & { id: Id }>(list: T[]) => list.map((r) => (r.id === id ? { ...r, ...patch } : r))
+      // Private items stay with their owner.
+      const fix = <T extends Ownership & { id: Id }>(list: T[]) => list.map((r) => (r.id === id && !r.isPrivate ? { ...r, ...patch } : r))
       switch (kind) {
         case 'bills':
           return { ...s, bills: fix(s.bills) }
@@ -682,8 +695,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const deleteCustomReminder = useCallback((id: Id) => setRaw((s) => ({ ...s, customReminders: s.customReminders.filter((c) => c.id !== id) })), [setRaw])
 
   const removeMember = useCallback((userId: Id) => {
+    if (!isAdmin) return
     setRaw((s) => {
-      if (!s.household) return s
+      if (!s.household || userId === s.currentUserId) return s
       // Their records stay in the household and pass to the household owner.
       const heir = s.household.members.find((m) => m.role === 'owner' && m.userId !== userId)?.userId ?? s.currentUserId
       const fix = <T extends Ownership>(r: T): T => ({
@@ -701,17 +715,21 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         savingsGoals: s.savingsGoals.map(fix),
       }
     })
-  }, [setRaw])
+  }, [setRaw, isAdmin])
 
   const updateProfile = useCallback((input: { profile: Partial<Pick<User, 'relationship' | 'email'>> & Pick<User, 'name' | 'avatar' | 'color' | 'salary'>; currency: CurrencyCode }) => {
     setRaw((s) => ({
       ...s,
       users: s.users.map((u) => (u.id === s.currentUserId ? { ...u, ...input.profile } : u)),
       settings:
-        input.currency === s.settings.currency
+        !isAdmin || input.currency === s.settings.currency
           ? s.settings
           : { ...s.settings, currency: input.currency, timezone: timezoneForCurrency(input.currency) },
     }))
+  }, [setRaw, isAdmin])
+
+  const markTourSeen = useCallback(() => {
+    setRaw((s) => ({ ...s, users: s.users.map((u) => (u.id === s.currentUserId && !u.tourSeenAt ? { ...u, tourSeenAt: stamp() } : u)) }))
   }, [setRaw])
 
   const setPaymentReceipt = useCallback((paymentId: Id, receipt: ReceiptFile | null) => {
@@ -735,13 +753,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setRaw((s) => ({ ...s, upiTransactions: [...s.upiTransactions, { ...input, id: newId('ut'), createdAt: stamp() }] }))
   }, [setRaw])
 
-  const updateUpiTransactions = useCallback((ids: Id[], patch: { category?: UpiCategory; reviewStatus?: ReviewStatus; note?: string }) => {
+  const updateUpiTransactions = useCallback((ids: Id[], patch: { category?: UpiCategory; reviewStatus?: ReviewStatus; note?: string; isPrivate?: boolean }) => {
     const set = new Set(ids)
     setRaw((s) => ({
       ...s,
       upiTransactions: s.upiTransactions.map((t) => {
         if (!set.has(t.id)) return t
         const next = { ...t, ...patch }
+        if (patch.isPrivate !== undefined && t.paidByUserId !== s.currentUserId) next.isPrivate = t.isPrivate
         if (patch.category && patch.category !== t.category) {
           next.categorySource = 'manual'
           next.categoryReason = undefined
@@ -755,6 +774,91 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const set = new Set(ids)
     setRaw((s) => ({ ...s, upiTransactions: s.upiTransactions.filter((t) => !set.has(t.id)) }))
   }, [setRaw])
+
+  const linkUpiPayment = useCallback((txId: Id, target: { kind: 'bill'; occurrenceId: Id } | { kind: 'subscription'; subscriptionId: Id }) => {
+    setRaw((s) => {
+      const tx = s.upiTransactions.find((t) => t.id === txId)
+      if (!tx || tx.linkedPaymentId) return s
+      const base = {
+        id: newId('p'),
+        amount: tx.amount,
+        paidOn: tx.date,
+        method: 'upi' as const,
+        paidByUserId: tx.paidByUserId,
+        note: tx.upiReference ? `UPI ref ${tx.upiReference}` : `UPI · ${tx.merchantRaw}`.slice(0, 200),
+        recordedAt: stamp(),
+      }
+      let payment: Payment
+      let subscriptions = s.subscriptions
+      if (target.kind === 'bill') {
+        const occ = s.occurrences.find((o) => o.id === target.occurrenceId)
+        if (!occ) return s
+        payment = { ...base, itemKind: 'bill', itemId: occ.billId, occurrenceId: occ.id }
+      } else {
+        const sub = s.subscriptions.find((x) => x.id === target.subscriptionId)
+        if (!sub) return s
+        payment = { ...base, itemKind: 'subscription', itemId: sub.id }
+        subscriptions = s.subscriptions.map((x) =>
+          x.id === sub.id ? { ...x, nextRenewalDate: nextRenewal(x.nextRenewalDate, x.billingCycle), trialEndsOn: undefined } : x,
+        )
+      }
+      return {
+        ...s,
+        subscriptions,
+        payments: [...s.payments, payment],
+        // The money already counts as a bill/subscription payment, so it's sorted under Bills and confirmed.
+        upiTransactions: s.upiTransactions.map((t) =>
+          t.id === txId
+            ? { ...t, linkedPaymentId: payment.id, category: t.category === 'uncategorized' ? 'bills' : t.category, categorySource: t.category === 'uncategorized' ? 'manual' : t.categorySource, reviewStatus: t.reviewStatus === 'needs-review' ? 'confirmed' : t.reviewStatus }
+            : t,
+        ),
+      }
+    })
+  }, [setRaw])
+
+  const dismissUpiMatches = useCallback((ids: Id[]) => {
+    const set = new Set(ids)
+    setRaw((s) => ({ ...s, upiTransactions: s.upiTransactions.map((t) => (set.has(t.id) ? { ...t, matchDismissed: true } : t)) }))
+  }, [setRaw])
+
+  const saveBudgets = useCallback((entries: { category?: UpiCategory; monthlyLimit: number }[]) => {
+    setRaw((s) => {
+      let budgets = [...s.budgets]
+      for (const e of entries) {
+        const existing = budgets.find((b) => (b.category ?? null) === (e.category ?? null))
+        if (e.monthlyLimit <= 0) budgets = budgets.filter((b) => b !== existing)
+        else if (existing) {
+          if (existing.monthlyLimit !== e.monthlyLimit) budgets = budgets.map((b) => (b === existing ? { ...b, monthlyLimit: e.monthlyLimit, updatedAt: stamp() } : b))
+        } else budgets.push({ id: newId('bg'), category: e.category, monthlyLimit: e.monthlyLimit, createdByUserId: s.currentUserId, updatedAt: stamp() })
+      }
+      return { ...s, budgets }
+    })
+  }, [setRaw])
+
+  const saveDocument = useCallback(
+    (input: DocumentInput, id?: Id) => {
+      const docId = id ?? newId('doc')
+      // A replaced file is removed from storage (outside the state update, which may run twice).
+      const before = rawRef.current?.documents.find((d) => d.id === docId)?.file
+      if (remote && before && before.path !== input.file?.path) void deleteReceipt(before).catch(() => undefined)
+      setRaw((s) => {
+        const existing = s.documents.find((d) => d.id === docId)
+        let doc: HouseholdDocument = existing ? { ...existing, ...input } : { ...input, id: docId, createdOn: today }
+        // Only the owner can make a document private (and then it's theirs alone).
+        if (doc.isPrivate && existing && !existing.isPrivate && existing.ownerUserId !== s.currentUserId) doc = { ...doc, isPrivate: false }
+        else if (doc.isPrivate) doc = { ...doc, ownerUserId: s.currentUserId }
+        return { ...s, documents: existing ? s.documents.map((d) => (d.id === docId ? doc : d)) : [...s.documents, doc] }
+      })
+      return docId
+    },
+    [setRaw, today, remote],
+  )
+
+  const deleteDocument = useCallback((id: Id) => {
+    const file = rawRef.current?.documents.find((d) => d.id === id)?.file
+    if (remote && file) void deleteReceipt(file).catch(() => undefined)
+    setRaw((s) => ({ ...s, documents: s.documents.filter((d) => d.id !== id) }))
+  }, [setRaw, remote])
 
   const rememberMerchant = useCallback((merchantKey: string, category: UpiCategory) => {
     setRaw((s) => {
@@ -783,16 +887,28 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const resetDemo = useCallback(() => setRaw(seed === 'demo' ? createMockData(today) : createEmptyData(email)), [setRaw, today, seed, email])
 
-  if (!raw) return <LoadingData error={loadError} onRetry={() => void syncNow()} />
+  // What this profile may see. (Real logins only receive that much from the server anyway.)
+  const visible = useMemo(() => (raw ? visibleTo(raw, profileId) : null), [raw, profileId])
 
-  // Every profile on a login sees the whole household, so `data` is simply `raw`.
-  const data = raw
+  // The opened profile was removed (by the admin, on another device, or by resetting the demo).
+  const missing = !!raw && raw.account.configured && !raw.users.some((u) => u.id === profileId)
+  useEffect(() => {
+    if (missing) lock()
+  }, [missing, lock])
+
+  if (!raw || !visible || missing) return <LoadingData error={loadError} onRetry={() => void syncNow()} />
+  const data = visible
 
   const value: Store = {
     today,
     sync: { ...syncState, retry: () => void syncNow() },
-    raw,
+    raw: data,
     data,
+    isAdmin,
+    switchProfile: lock,
+    dashboardScope,
+    setDashboardScope,
+    changeMyPin,
     saveBill,
     setBillStatus,
     recordPayment,
@@ -806,6 +922,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     addUpiTransaction,
     updateUpiTransactions,
     deleteUpiTransactions,
+    linkUpiPayment,
+    dismissUpiMatches,
+    saveBudgets,
+    saveDocument,
+    deleteDocument,
     rememberMerchant,
     updateMerchantMapping,
     deleteMerchantMapping,
@@ -820,10 +941,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     resolveReminder,
     addCustomReminder,
     updateSettings,
-    switchUser,
-    completeSetup,
     updateProfile,
-    addMember,
+    markTourSeen,
     renameHousehold,
     setResponsible,
     setOwner,
@@ -876,11 +995,4 @@ export function useUser(id: Id | undefined) {
 export function useCurrentUser() {
   const { raw } = useStore()
   return raw.users.find((u) => u.id === raw.currentUserId)!
-}
-
-/** Sends accounts that haven't finished first-login setup to /configure. */
-export function RequireSetup({ children }: { children: ReactNode }) {
-  const { raw } = useStore()
-  if (!raw.account.configured || !raw.users.some((u) => u.id === raw.currentUserId)) return <Navigate to="/configure" replace />
-  return children
 }

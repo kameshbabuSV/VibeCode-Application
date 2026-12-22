@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BillFormModal, OccurrenceEditModal, PaymentModal } from '../components/forms'
 import { RowMenu } from '../components/RowMenu'
-import { Badge, Button, Card, EmptyState, Input, PageHeader, Person, Select, StatusBadge, Tabs, cx, useConfirm, type ConfirmOptions } from '../components/ui'
+import { Badge, Button, Card, EmptyState, Input, PageHeader, Person, Select, StatusBadge, Tabs, cx, useConfirm, type ConfirmOptions, PrivateMark } from '../components/ui'
 import { addDays, formatDate, formatDateLong, relativeDay, sameMonth } from '../lib/dates'
 import { billCategoryLabel, frequencyLabel, money, paymentMethodLabel } from '../lib/format'
 import { allOccurrenceViews, nextDueFor, type OccurrenceView } from '../lib/selectors'
@@ -180,7 +180,7 @@ export function OccurrenceTable({
   const { today } = useStore()
   if (!rows.length) return <EmptyState icon={CheckCircle2} title={empty} />
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-100 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -260,7 +260,7 @@ function BillTable({
   const currentUserId = data.currentUserId
   if (!rows.length) return <EmptyState icon={Receipt} title="No bills here" />
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-100 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -281,6 +281,7 @@ function BillTable({
                   <Link to={`/bills/${b.id}`} className="font-medium text-slate-900 hover:text-brand-700">
                     {b.name}
                   </Link>
+                  {b.isPrivate && <PrivateMark />}
                   <div className="mt-1 flex flex-wrap gap-1">
                     <Badge>{billCategoryLabel[b.category]}</Badge>
                     {b.status === 'paused' && <Badge tone="amber">Paused</Badge>}
@@ -350,7 +351,7 @@ export function PaymentHistory({ billId }: { billId: string }) {
     .sort((a, b) => b.paidOn.localeCompare(a.paidOn) || b.recordedAt.localeCompare(a.recordedAt))
   if (!rows.length) return <EmptyState icon={Receipt} title="No payments yet" />
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-100 text-left text-xs font-medium uppercase tracking-wide text-slate-500">

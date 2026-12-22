@@ -39,6 +39,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
     public DbSet<UpiTransaction> UpiTransactions => Set<UpiTransaction>();
     public DbSet<MerchantMapping> MerchantMappings => Set<MerchantMapping>();
     public DbSet<UpiImportBatch> UpiImports => Set<UpiImportBatch>();
+    public DbSet<Budget> Budgets => Set<Budget>();
+    public DbSet<HouseholdDocument> Documents => Set<HouseholdDocument>();
+    public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
 
     /// <summary>JSON settings for nested values stored in jsonb columns (enums spelled like the web app).</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -88,7 +91,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
             e.HasIndex(x => x.AccountId).IsUnique(); // one household per login
             e.Property(x => x.Members).AsJson();
         });
-        b.Entity<Bill>().Property(x => x.Recurrence).AsJson();
+        b.Entity<Bill>(e =>
+        {
+            e.Property(x => x.Recurrence).AsJson();
+            e.Property(x => x.Loan).AsJson();
+            e.Property(x => x.Card).AsJson();
+            e.Property(x => x.PayeeUpiId).HasMaxLength(256);
+        });
+        b.Entity<HouseholdDocument>().Property(x => x.File).AsJson();
+        b.Entity<ActivityEntry>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.AccountId, x.At });
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
         b.Entity<BillOccurrence>().HasIndex(x => new { x.AccountId, x.BillId });
         b.Entity<Subscription>().Property(x => x.PriceHistory).AsJson();
         b.Entity<Payment>(e =>

@@ -1,11 +1,14 @@
 import {
   AlertTriangle,
   Bell,
+  CalendarDays,
+  FolderLock,
   Car,
   Cloud,
   CloudOff,
   LoaderCircle,
   ChevronsUpDown,
+  History,
   House,
   LayoutDashboard,
   LogOut,
@@ -13,11 +16,15 @@ import {
   PiggyBank,
   Receipt,
   Repeat,
+  Search,
   Settings as SettingsIcon,
   Smartphone,
+  Users,
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { SearchPalette } from './SearchPalette'
+import { BrandMark, Wordmark } from './Brand'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { dueItems, reminderItems } from '../lib/selectors'
@@ -40,7 +47,10 @@ const nav: NavItem[] = [
   { to: '/household', label: 'Household', icon: House },
   { to: '/vehicles', label: 'Vehicle Companion', icon: Car },
   { to: '/savings', label: 'Savings Commitments', icon: PiggyBank },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays },
+  { to: '/documents', label: 'Documents', icon: FolderLock },
   { to: '/reminders', label: 'Reminders', icon: Bell },
+  { to: '/activity', label: 'Activity', icon: History },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ]
 
@@ -55,13 +65,9 @@ function useAttentionCount() {
 function Logo() {
   return (
     <Link to="/" className="flex items-center gap-2.5 px-2">
-      <span className="flex size-8 items-center justify-center rounded-lg bg-brand-500/20 ring-1 ring-brand-400/30">
-        <svg viewBox="0 0 32 32" className="size-5">
-          <path d="M8 16.5l5 5L24 10.5" fill="none" stroke="#7cc4ff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
+      <BrandMark className="size-9 ring-1 ring-white/10" />
       <span className="leading-tight">
-        <span className="block text-sm font-semibold text-white">Life Maintenance</span>
+        <Wordmark onDark className="block text-base" />
         <span className="block text-[11px] text-slate-400">Responsibilities, sorted</span>
       </span>
     </Link>
@@ -69,15 +75,12 @@ function Logo() {
 }
 
 function UserSwitcher() {
-  const { raw, switchUser } = useStore()
+  const { switchProfile, isAdmin } = useStore()
   const { logout } = useAuth()
   const user = useCurrentUser()
   const [open, setOpen] = useState(false)
-  const candidates = raw.household
-    ? raw.users.filter((u) => raw.household!.members.some((m) => m.userId === u.id && m.status === 'active'))
-    : raw.users.filter((u) => u.id === user.id)
   return (
-    <div className="relative">
+    <div className="relative" data-tour="profile">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -86,28 +89,24 @@ function UserSwitcher() {
         <Avatar userId={user.id} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-white">{user.name}</span>
-          <span className="block truncate text-xs text-slate-400">{user.email}</span>
+          <span className="block truncate text-xs text-slate-400">{isAdmin ? 'Admin' : 'Member'}</span>
         </span>
         <ChevronsUpDown className="size-4 text-slate-400" />
       </button>
       {open && (
         <div className="absolute bottom-full left-0 mb-2 w-full rounded-lg bg-white p-1 shadow-lg ring-1 ring-slate-200">
-          <p className="px-2 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">Profiles on this login</p>
-          {candidates.map((u) => (
-            <button
-              key={u.id}
-              type="button"
-              onClick={() => {
-                switchUser(u.id)
-                setOpen(false)
-              }}
-              className={cx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm', u.id === user.id ? 'bg-brand-50 text-brand-700' : 'text-slate-700 hover:bg-slate-50')}
-            >
-              <Avatar userId={u.id} size="sm" />
-              {u.name}
-            </button>
-          ))}
-          <p className="px-2 pb-1.5 pt-1 text-[11px] leading-snug text-slate-400">Switch profile to act as another member — e.g. when they record a payment.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              switchProfile()
+            }}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            <Users className="size-4 text-slate-400" />
+            Switch profile
+          </button>
+          <p className="px-2 pb-1.5 pt-0.5 text-[11px] leading-snug text-slate-400">Locks this profile. Each person opens theirs with their own PIN.</p>
           <div className="mt-1 border-t border-slate-100 pt-1">
             <button
               type="button"
@@ -127,18 +126,30 @@ function UserSwitcher() {
   )
 }
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function Sidebar({ onNavigate, onSearch }: { onNavigate?: () => void; onSearch: () => void }) {
   const attention = useAttentionCount()
+  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
   return (
-    <div className="flex min-h-full flex-col bg-navy-950 px-3 py-4">
+    <div className="keep-colors flex min-h-full flex-col bg-navy-950 px-3 py-4">
       <Logo />
-      <nav className="mt-8 flex-1 space-y-0.5">
+      <button
+        type="button"
+        data-tour="search"
+        onClick={onSearch}
+        className="mt-6 flex w-full items-center gap-2 rounded-lg bg-white/5 px-2.5 py-2 text-left text-sm text-slate-400 ring-1 ring-inset ring-white/10 hover:bg-white/10 hover:text-slate-200"
+      >
+        <Search className="size-4" />
+        <span className="flex-1">Search…</span>
+        <kbd className="rounded border border-white/15 px-1.5 text-[10px]">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+      </button>
+      <nav data-tour="nav" className="mt-4 flex-1 space-y-0.5">
         {nav.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
             end={item.to === '/'}
             onClick={onNavigate}
+            data-tour={item.to === '/reminders' ? 'reminders' : undefined}
             className={({ isActive }) =>
               cx(
                 'group flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
@@ -181,7 +192,7 @@ function SyncBadge({ compact }: { compact?: boolean }) {
       </button>
     )
   return (
-    <button type="button" onClick={sync.retry} title="Sync now" className={cx('mb-2 flex w-full items-start gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-white/5', view.tone)}>
+    <button type="button" onClick={sync.retry} title={sync.message ? `${sync.message} — tap to retry` : 'Sync now'} className={cx('mb-2 flex w-full items-start gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-white/5', view.tone)}>
       <Icon className={cx('mt-px size-3.5 shrink-0', sync.status === 'saving' && 'animate-spin')} />
       <span>{view.text}</span>
     </button>
@@ -190,6 +201,20 @@ function SyncBadge({ compact }: { compact?: boolean }) {
 
 export function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [searching, setSearching] = useState(false)
+
+  // Ctrl/⌘ K, or "/" outside a text box, opens search.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))
+      if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing)) {
+        e.preventDefault()
+        setSearching(true)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
   const attention = useAttentionCount()
   const location = useLocation()
 
@@ -212,7 +237,7 @@ export function Layout() {
     <div className="min-h-full">
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 lg:block">
-        <Sidebar />
+        <Sidebar onSearch={() => setSearching(true)} />
       </aside>
 
       {/* Mobile drawer */}
@@ -223,7 +248,7 @@ export function Layout() {
             <button type="button" onClick={() => setMobileOpen(false)} className="absolute right-3 top-4 z-10 rounded-md p-1 text-slate-300 hover:bg-white/10" aria-label="Close menu">
               <X className="size-5" />
             </button>
-            <Sidebar onNavigate={() => setMobileOpen(false)} />
+            <Sidebar onNavigate={() => setMobileOpen(false)} onSearch={() => (setMobileOpen(false), setSearching(true))} />
           </aside>
         </div>
       )}
@@ -231,22 +256,29 @@ export function Layout() {
       <div className="lg:pl-64">
         {/* Mobile top bar */}
         <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden">
-          <button type="button" onClick={() => setMobileOpen(true)} className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100" aria-label="Open menu">
+          <button type="button" data-tour="nav" onClick={() => setMobileOpen(true)} className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100" aria-label="Open menu">
             <Menu className="size-5" />
           </button>
-          <span className="flex items-center gap-2 text-sm font-semibold text-navy-900">
-            Life Maintenance
+          <span className="flex items-center gap-2 text-sm">
+            <BrandMark className="size-6" />
+            <Wordmark className="text-base" />
             <SyncBadge compact />
           </span>
-          <Link to="/reminders" className="relative rounded-md p-1.5 text-slate-600 hover:bg-slate-100" aria-label="Reminders">
-            <Bell className="size-5" />
-            {attention > 0 && <span className="absolute right-1 top-1 size-2 rounded-full bg-rose-500" />}
-          </Link>
+          <span className="flex items-center">
+            <button type="button" data-tour="search" onClick={() => setSearching(true)} className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100" aria-label="Search">
+              <Search className="size-5" />
+            </button>
+            <Link to="/reminders" data-tour="reminders" className="relative rounded-md p-1.5 text-slate-600 hover:bg-slate-100" aria-label="Reminders">
+              <Bell className="size-5" />
+              {attention > 0 && <span className="absolute right-1 top-1 size-2 rounded-full bg-rose-500" />}
+            </Link>
+          </span>
         </header>
 
         <main key={location.pathname} className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <Outlet />
         </main>
+        <SearchPalette open={searching} onClose={() => setSearching(false)} pages={nav} />
       </div>
     </div>
   )

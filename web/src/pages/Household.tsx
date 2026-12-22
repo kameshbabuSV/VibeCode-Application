@@ -1,4 +1,4 @@
-import { ArrowRightLeft, CheckCircle2, Clock, ExternalLink, Eye, House, Pencil, UserCheck, UserPlus, Users } from 'lucide-react'
+import { ArrowRightLeft, CheckCircle2, Clock, ExternalLink, Eye, House, Lock, Pencil, Trash2, UserCheck, UserPlus, Users } from 'lucide-react'
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AddMemberModal } from '../components/forms'
@@ -10,7 +10,6 @@ import {
   Card,
   CardHeader,
   Chips,
-  DeleteButton,
   EmptyState,
   Field,
   Input,
@@ -28,6 +27,7 @@ import { addDays, addMonths, formatDate, relativeDay, sameMonth, startOfMonth } 
 import { money } from '../lib/format'
 import { allOccurrenceViews, goalProgress, monthlyCommitments, nextDueFor, type ModuleKey } from '../lib/selectors'
 import { useStore, type ResponsibleKind } from '../store/AppStore'
+import { roleOf } from '../store/profiles'
 import type { ContributionModel, Id, ISODate, SavingsGoal, SavingsTransaction } from '../types'
 
 // How the household divides costs. Only "assigned" is used today; how to split
@@ -39,7 +39,7 @@ const modelCopy: Record<ContributionModel, { label: string; detail: string }> = 
   fixed: { label: 'Fixed contributions', detail: 'Each member contributes a fixed amount, such as ₹10,000 and ₹5,000.' },
 }
 
-const moduleKind: Record<Exclude<ModuleKey, 'reminders'>, ResponsibleKind> = {
+const moduleKind: Record<Exclude<ModuleKey, 'reminders' | 'documents'>, ResponsibleKind> = {
   bills: 'bills',
   subscriptions: 'subscriptions',
   vehicles: 'vehicles',
@@ -48,13 +48,15 @@ const moduleKind: Record<Exclude<ModuleKey, 'reminders'>, ResponsibleKind> = {
 
 interface ResponsibilityRow {
   id: string
-  module: Exclude<ModuleKey, 'reminders'>
+  module: Exclude<ModuleKey, 'reminders' | 'documents'>
   title: string
   href: string
   amount?: number
   amountLabel?: string
   responsibleUserId: Id
   ownerUserId: Id
+  /** Private items stay with their owner: no handing over, no one else responsible. */
+  isPrivate?: boolean
   next?: string
   status: ReactNode
 }
@@ -95,7 +97,7 @@ function RenameModal({ open, current, onClose, onSave }: { open: boolean; curren
 }
 
 export function Household() {
-  const { data, raw, today, removeMember, renameHousehold, setResponsible, setOwner } = useStore()
+  const { data, raw, today, removeMember, renameHousehold, setResponsible, setOwner, isAdmin } = useStore()
   const [member, setMember] = useState<string>('all')
   const [adding, setAdding] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -125,8 +127,8 @@ export function Household() {
       </>
     )
 
-  const householdOwner = hh.members.find((m) => m.role === 'owner')?.userId
-  const iAmOwner = householdOwner === data.currentUserId
+  // The admin (the login's first profile) manages people and the household's name.
+  const admin = raw.users.find((u) => roleOf(u, raw) === 'admin')
   const firstName = (id: Id) => raw.users.find((u) => u.id === id)?.name.split(' ')[0] ?? 'them'
 
   // Everything on the login belongs to the household.
@@ -146,6 +148,7 @@ export function Household() {
         amount: n ? n.occurrence.amountDue : b.amount,
         responsibleUserId: b.responsibleUserId,
         ownerUserId: b.ownerUserId,
+        isPrivate: b.isPrivate,
         next: n?.occurrence.dueDate,
         status: n ? <StatusBadge status={n.status} partial={n.isPartial} /> : <Badge>{b.status === 'paused' ? 'Paused' : 'No upcoming'}</Badge>,
       }
@@ -159,6 +162,7 @@ export function Household() {
         amount: s.price,
         responsibleUserId: s.responsibleUserId,
         ownerUserId: s.ownerUserId,
+        isPrivate: s.isPrivate,
         next: s.nextRenewalDate,
         status: s.nextRenewalDate < today ? <Badge tone="rose">Overdue</Badge> : <Badge tone="violet">Renews</Badge>,
       }),
@@ -172,6 +176,7 @@ export function Household() {
         href: `/vehicles?v=${v.id}`,
         responsibleUserId: v.responsibleUserId,
         ownerUserId: v.ownerUserId,
+        isPrivate: v.isPrivate,
         next: doc?.expiresOn,
         status: doc && doc.expiresOn <= addDays(today, 30) ? <Badge tone="amber">Renewal soon</Badge> : <Badge tone="emerald">Up to date</Badge>,
       }
@@ -187,6 +192,7 @@ export function Household() {
         amountLabel: '/ month',
         responsibleUserId: g.responsibleUserId,
         ownerUserId: g.ownerUserId,
+        isPrivate: g.isPrivate,
         next: nextContribution(g, data.savingsTransactions, today),
         status:
           g.targetAmount > 0 ? (
@@ -255,8 +261,9 @@ export function Household() {
         <div className="space-y-2">
           <p>{firstName(userId)}'s profile will be removed from this login.</p>
           <ul className="list-disc space-y-1 pl-5">
-            <li>Items they own or were responsible for pass to the household owner.</li>
-            <li>No bills, payments or history are deleted.</li>
+            <li>Shared items they own or were responsible for pass to you.</li>
+            <li>Shared bills, payments and history are kept.</li>
+            <li>Anything they marked private is deleted — nobody else may see it.</li>
           </ul>
         </div>
       ),
@@ -266,20 +273,20 @@ export function Household() {
     <>
       <PageHeader
         title={hh.name}
-        description="Who handles what across your household. Every profile on this login sees everything."
+        description="Who handles what across your household. Everyone sees shared items; private items only their owner."
         badge={
           <Button
             size="sm"
             variant="ghost"
             icon={Pencil}
             aria-label="Rename household"
-            title={iAmOwner ? 'Rename household' : `Only ${firstName(householdOwner ?? '')} can rename the household`}
-            disabled={!iAmOwner}
+            title={isAdmin ? 'Rename household' : `Only ${admin ? firstName(admin.id) : 'the admin'} (admin) can rename the household`}
+            disabled={!isAdmin}
             onClick={() => setRenaming(true)}
           />
         }
         actions={
-          <Button icon={UserPlus} onClick={() => setAdding(true)} disabled={!iAmOwner} title={iAmOwner ? undefined : 'Only the household owner can add members'}>
+          <Button icon={UserPlus} onClick={() => setAdding(true)}>
             Add member
           </Button>
         }
@@ -311,7 +318,7 @@ export function Household() {
               />
             }
           />
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -332,8 +339,13 @@ export function Household() {
                       <Link to={r.href} className="font-medium text-slate-900 hover:text-brand-700">
                         {r.title}
                       </Link>
-                      <div className="mt-1">
+                      <div className="mt-1 flex flex-wrap gap-1">
                         <ModuleBadge module={r.module} />
+                        {r.isPrivate && (
+                          <Badge tone="violet" icon={Lock}>
+                            Private
+                          </Badge>
+                        )}
                       </div>
                     </td>
                     <td className="tabular whitespace-nowrap px-5 py-3 text-right font-semibold text-slate-900">
@@ -360,7 +372,7 @@ export function Household() {
                           { label: 'Open', icon: ExternalLink, onClick: () => navigate(r.href) },
                           // Anyone can change who pays; it takes effect straight away.
                           // With two people it's one click; with more, a picker keeps the menu short.
-                          active.length < 2
+                          active.length < 2 || r.isPrivate
                             ? null
                             : others(r.responsibleUserId).length === 1
                             ? {
@@ -371,7 +383,7 @@ export function Household() {
                               }
                             : { label: 'Change responsible…', icon: UserCheck, separated: true, onClick: () => setPicking({ kind: 'responsible', row: r }) },
                           // Only an item's owner can hand it over, since ownership also decides who may delete it.
-                          active.length >= 2 && {
+                          active.length >= 2 && !r.isPrivate && {
                             label: others(r.ownerUserId).length === 1 ? `Transfer ownership to ${others(r.ownerUserId)[0] === data.currentUserId ? 'me' : firstName(others(r.ownerUserId)[0])}` : 'Transfer ownership…',
                             icon: ArrowRightLeft,
                             separated: true,
@@ -404,12 +416,16 @@ export function Household() {
                         {u.name}
                         {u.id === data.currentUserId && <span className="font-normal text-slate-500"> (you)</span>}
                       </p>
-                      <p className="truncate text-xs text-slate-500">{[u.relationship, u.email].filter(Boolean).join(' · ') || (m.role === 'owner' ? 'Household owner' : 'Member')}</p>
+                      <p className="truncate text-xs text-slate-500">{[u.relationship, u.email].filter(Boolean).join(' · ') || (roleOf(u, raw) === 'admin' ? 'Manages people & settings' : 'Member')}</p>
                     </div>
-                    <Badge tone={m.role === 'owner' ? 'blue' : 'slate'}>
-                      {m.role === 'owner' ? 'Owner' : 'Member'}
-                    </Badge>
-                    {m.role !== 'owner' && <DeleteButton ownerUserId={householdOwner} label="Remove from household" onClick={() => removeConfirm(m.userId)} />}
+                    <Badge tone={roleOf(u, raw) === 'admin' ? 'blue' : 'slate'}>{roleOf(u, raw) === 'admin' ? 'Admin' : 'Member'}</Badge>
+                    {isAdmin && u.id !== data.currentUserId && (
+                      <RowMenu
+                        items={[
+                          { label: 'Remove from household', icon: Trash2, danger: true, onClick: () => removeConfirm(m.userId) },
+                        ]}
+                      />
+                    )}
                   </li>
                 )
               })}

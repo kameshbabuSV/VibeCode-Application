@@ -1,19 +1,22 @@
-import { BrowserRouter, Link, Outlet, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { Card, EmptyState } from './components/ui'
 import { BillDetail } from './pages/BillDetail'
 import { Bills } from './pages/Bills'
 import { Dashboard } from './pages/Dashboard'
 import { Household } from './pages/Household'
+import { Documents } from './pages/Documents'
+import { Calendar } from './pages/Calendar'
+import { Activity } from './pages/Activity'
 import { Reminders } from './pages/Reminders'
 import { Savings } from './pages/Savings'
 import { Settings } from './pages/Settings'
 import { SubscriptionDetail, Subscriptions } from './pages/Subscriptions'
 import { Vehicles } from './pages/Vehicles'
 import { UpiPayments } from './pages/Upi'
-import { AppStoreProvider, RequireSetup } from './store/AppStore'
+import { AppStoreProvider } from './store/AppStore'
+import { ProfileGate, useProfileSession } from './store/ProfileGate'
 import { AuthProvider, RequireAuth, useAuth } from './store/Auth'
-import { Configure } from './pages/Configure'
 import { Login } from './pages/Login'
 import { ForgotPassword } from './pages/auth/ForgotPassword'
 import { Signup } from './pages/auth/Signup'
@@ -32,12 +35,19 @@ function NotFound() {
   )
 }
 
-/** Gives each signed-in account its own store; switching accounts re-mounts it.
+/** Gives each opened profile its own store; switching login or profile re-mounts it.
  *  Only the signed-in routes sit inside it, so signing in mid-way through the
  *  sign-up or reset flow doesn't re-mount (and reset) those forms. */
-function AccountStore({ children }: { children: ReactNode }) {
+function ProfileStore({ children }: { children: ReactNode }) {
   const { session } = useAuth()
-  return <AppStoreProvider key={session?.accountId ?? 'signed-out'}>{children}</AppStoreProvider>
+  const { profileId } = useProfileSession()
+  return <AppStoreProvider key={`${session?.accountId ?? 'signed-out'}:${profileId}`}>{children}</AppStoreProvider>
+}
+
+/** The gate is per login too: a different sign-in starts at its own profile picker. */
+function AccountGate({ children }: { children: ReactNode }) {
+  const { session } = useAuth()
+  return <ProfileGate key={session?.accountId ?? 'signed-out'}>{children}</ProfileGate>
 }
 
 export default function App() {
@@ -51,20 +61,17 @@ export default function App() {
           <Route
             element={
               <RequireAuth>
-                <AccountStore>
-                  <Outlet />
-                </AccountStore>
+                <AccountGate>
+                  <ProfileStore>
+                    <Outlet />
+                  </ProfileStore>
+                </AccountGate>
               </RequireAuth>
             }
           >
-            <Route path="configure" element={<Configure />} />
-            <Route
-              element={
-                <RequireSetup>
-                  <Layout />
-                </RequireSetup>
-              }
-            >
+            {/* Setup now happens on the profile screens (first profile = admin). */}
+            <Route path="configure" element={<Navigate to="/" replace />} />
+            <Route element={<Layout />}>
               <Route index element={<Dashboard />} />
               <Route path="bills" element={<Bills />} />
               <Route path="bills/:id" element={<BillDetail />} />
@@ -74,6 +81,9 @@ export default function App() {
               <Route path="upi" element={<UpiPayments />} />
               <Route path="vehicles" element={<Vehicles />} />
               <Route path="savings" element={<Savings />} />
+              <Route path="documents" element={<Documents />} />
+              <Route path="calendar" element={<Calendar />} />
+              <Route path="activity" element={<Activity />} />
               <Route path="reminders" element={<Reminders />} />
               <Route path="settings" element={<Settings />} />
               <Route path="*" element={<NotFound />} />

@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { RenewModal, SubscriptionFormModal } from '../components/forms'
 import { RowMenu } from '../components/RowMenu'
-import { Badge, Button, Card, CardHeader, Chips, ConfirmDialog, DeleteButton, EmptyState, PageHeader, Person, StatCard, Tabs, cx } from '../components/ui'
+import { Badge, Button, Card, CardHeader, Chips, ConfirmDialog, DeleteButton, EmptyState, PageHeader, Person, StatCard, Tabs, cx, PrivateMark } from '../components/ui'
 import { addDays, formatDate, formatDateLong, relativeDay } from '../lib/dates'
 import { cycleLabel, money, paymentMethodLabel, subscriptionCategoryLabel } from '../lib/format'
 import { subscriptionMonthly } from '../lib/selectors'
@@ -213,6 +213,7 @@ function SubscriptionRow({
             <Link to={`/subscriptions/${sub.id}`} className="font-medium text-slate-900 hover:text-brand-700">
               {sub.name}
             </Link>
+            {sub.isPrivate && <PrivateMark />}
             {sub.trialEndsOn && <Badge tone="orange">Trial</Badge>}
             {sub.status !== 'active' && <Badge tone={sub.status === 'cancelled' ? 'rose' : 'amber'}>{sub.status === 'cancelled' ? 'Cancelled' : 'Paused'}</Badge>}
           </div>
@@ -307,7 +308,10 @@ export function SubscriptionDetail() {
         <div className="flex items-center gap-3">
           <Logo name={sub.name} />
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{sub.name}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+              {sub.name}
+              {sub.isPrivate && <PrivateMark />}
+            </h1>
             <div className="mt-1 flex flex-wrap gap-1.5">
               <Badge>{subscriptionCategoryLabel[sub.category]}</Badge>
               <Badge tone={sub.status === 'active' ? 'emerald' : sub.status === 'paused' ? 'amber' : 'rose'}>{sub.status[0].toUpperCase() + sub.status.slice(1)}</Badge>

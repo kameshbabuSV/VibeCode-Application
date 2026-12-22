@@ -1,5 +1,6 @@
 import { Bell, Receipt, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { BrandMark, Wordmark } from '../../components/Brand'
 import { Field, Input } from '../../components/ui'
 
 const highlights = [
@@ -16,12 +17,8 @@ export function AuthShell({ title, subtitle, step, children }: { title: string; 
         <div className="absolute -right-24 -top-24 size-96 rounded-full bg-brand-600/20 blur-3xl" />
         <div className="absolute -bottom-32 -left-16 size-96 rounded-full bg-sky-500/10 blur-3xl" />
         <div className="relative flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-lg bg-brand-500/20 ring-1 ring-brand-400/30">
-            <svg viewBox="0 0 32 32" className="size-5">
-              <path d="M8 16.5l5 5L24 10.5" fill="none" stroke="#7cc4ff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-          <span className="font-semibold">Life Maintenance</span>
+          <BrandMark className="size-10 ring-1 ring-white/10" />
+          <Wordmark onDark className="text-xl" />
         </div>
         <div className="relative">
           <h1 className="max-w-md text-3xl font-semibold leading-tight tracking-tight">Stay on top of everything your home depends on.</h1>
@@ -44,8 +41,9 @@ export function AuthShell({ title, subtitle, step, children }: { title: string; 
 
       <div className="flex flex-1 items-center justify-center px-6 py-12">
         <div className="w-full max-w-sm">
-          <div className="mb-8 lg:hidden">
-            <span className="text-lg font-semibold text-navy-900">Life Maintenance</span>
+          <div className="mb-8 flex items-center gap-2.5 lg:hidden">
+            <BrandMark className="size-9" />
+            <Wordmark className="text-xl" />
           </div>
           {step && <p className="mb-2 text-xs font-medium uppercase tracking-wide text-brand-600">{step}</p>}
           <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h2>

@@ -47,9 +47,9 @@ public class PostgresSyncTests
         if (ConnectionString() is not { } cs) return; // not opted in
         await using var api = new PgFactory(cs);
         var user = Guid.NewGuid();
-        var c = api.As(user);
         try
         {
+            var c = await api.Owner(user);
             var res = await c.PostAsync("/api/sync", new StringContent(SyncTests.FullUploadJson, Encoding.UTF8, "application/json"));
             Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
             // Retrying the same batch must not fail on Postgres's unique keys.
@@ -81,6 +81,19 @@ public class PostgresSyncTests
             Assert.Equal("r.pdf", One("payments", "p_1")["receipt"]!["fileName"]!.GetValue<string>());
             Assert.Equal(15000m, One("payments", "p_1")["amount"]!.GetValue<decimal>());
             Assert.Empty(data["vehicles"]!.AsArray());
+
+            // A member doesn't see the admin's private bill (and its payment) on Postgres either.
+            res = await c.PostAsync("/api/sync", new StringContent("""
+            { "bills": { "upsert": [ { "id": "b_rent", "name": "Rent", "category": "housing", "amountType": "fixed", "amount": 15000,
+                                       "recurrence": { "frequency": "monthly", "startDate": "2026-01-05" }, "reminderDaysBefore": [], "priority": "high", "status": "active",
+                                       "createdOn": "2026-12-20", "createdByUserId": "u_k", "ownerUserId": "u_k", "responsibleUserId": "u_k", "isPrivate": true } ] } }
+            """, Encoding.UTF8, "application/json"));
+            Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+            var member = await api.NewProfile(user, "u_m", "Member", "1111");
+            var seen = JsonNode.Parse(await member.GetStringAsync("/api/data"))!.AsObject();
+            Assert.Empty(seen["bills"]!.AsArray());
+            Assert.Empty(seen["payments"]!.AsArray());
+            Assert.Equal("member", seen["me"]!["role"]!.GetValue<string>());
         }
         finally
         {

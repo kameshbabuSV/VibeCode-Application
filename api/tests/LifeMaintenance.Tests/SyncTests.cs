@@ -36,13 +36,28 @@ public class ApiFactory : WebApplicationFactory<Program>
         });
     }
 
-    /// <summary>A client signed in as the given Supabase user.</summary>
-    public HttpClient As(Guid user)
+    /// <summary>A client signed in as the given Supabase user (no profile opened yet).</summary>
+    public HttpClient As(Guid user, bool justEnteredPassword = false)
     {
         var c = CreateClient();
         c.DefaultRequestHeaders.Add(TestAuth.Header, user.ToString());
+        if (justEnteredPassword) c.DefaultRequestHeaders.Add(TestAuth.PasswordHeader, "1");
         return c;
     }
+
+    /// <summary>Creates a profile with a PIN on the login and returns a client that has it open.</summary>
+    public async Task<HttpClient> NewProfile(Guid user, string id, string name, string pin = "1234")
+    {
+        var c = As(user);
+        var res = await c.PostAsJsonAsync("/api/profiles", new { id, name, pin, color = "bg-sky-600" });
+        Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+        var token = JsonNode.Parse(await res.Content.ReadAsStringAsync())!["token"]!.GetValue<string>();
+        c.DefaultRequestHeaders.Add("X-Profile-Token", token);
+        return c;
+    }
+
+    /// <summary>A fresh login whose first profile (the admin, id "u_k") is open.</summary>
+    public Task<HttpClient> Owner(Guid? user = null) => NewProfile(user ?? Guid.NewGuid(), "u_k", "Kamesh");
 }
 
 /// <summary>Treats the X-Test-User header as a verified Supabase token for that user id.</summary>
@@ -50,11 +65,16 @@ public class TestAuth(IOptionsMonitor<AuthenticationSchemeOptions> o, ILoggerFac
 {
     public const string Scheme = "Test";
     public const string Header = "X-Test-User";
+    /// <summary>Adds Supabase's "signed in with the password just now" claim.</summary>
+    public const string PasswordHeader = "X-Test-Password-Now";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (!Request.Headers.TryGetValue(Header, out var user)) return Task.FromResult(AuthenticateResult.NoResult());
-        var identity = new ClaimsIdentity([new Claim("sub", user!), new Claim("email", $"{user}@example.com")], Scheme);
+        var claims = new List<Claim> { new("sub", user!), new("email", $"{user}@example.com") };
+        if (Request.Headers.ContainsKey(PasswordHeader))
+            claims.Add(new Claim("amr", $$"""[{"method":"password","timestamp":{{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}}}]""", "JSON"));
+        var identity = new ClaimsIdentity(claims, Scheme);
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme)));
     }
 }
@@ -133,19 +153,154 @@ public class SyncTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task A_new_login_starts_empty_and_not_configured()
+    public async Task A_new_login_has_no_profiles_and_data_needs_one()
     {
-        var data = await Data(_api.As(Guid.NewGuid()));
-        Assert.False(data["account"]!["configured"]!.GetValue<bool>());
-        Assert.Empty(data["users"]!.AsArray());
-        Assert.Null(data["household"]);
-        Assert.Equal("INR", data["settings"]!["currency"]!.GetValue<string>());
+        var c = _api.As(Guid.NewGuid());
+        var list = JsonNode.Parse(await c.GetStringAsync("/api/profiles"))!;
+        Assert.False(list["configured"]!.GetValue<bool>());
+        Assert.Empty(list["profiles"]!.AsArray());
+
+        var res = await c.GetAsync("/api/data");
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.Contains("profile-required", await res.Content.ReadAsStringAsync());
+        res = await c.PostAsync("/api/sync", Body("{}"));
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_first_profile_is_the_admin_and_sets_up_the_login()
+    {
+        var user = Guid.NewGuid();
+        var c = _api.As(user);
+        var res = await c.PostAsJsonAsync("/api/profiles", new { name = "Kamesh", pin = "4821", color = "bg-sky-600", currency = "USD", timezone = "America/New_York" });
+        Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+        var created = JsonNode.Parse(await res.Content.ReadAsStringAsync())!;
+        Assert.Equal("admin", created["profile"]!["role"]!.GetValue<string>());
+        Assert.DoesNotContain("4821", created.ToJsonString());
+        c.DefaultRequestHeaders.Add("X-Profile-Token", created["token"]!.GetValue<string>());
+
+        var data = await Data(c);
+        Assert.True(data["account"]!["configured"]!.GetValue<bool>());
+        Assert.Equal("USD", data["settings"]!["currency"]!.GetValue<string>());
+        Assert.Equal("America/New_York", data["settings"]!["timezone"]!.GetValue<string>());
+        Assert.Equal("admin", data["me"]!["role"]!.GetValue<string>());
+        var me = data["users"]![0]!;
+        Assert.True(me["hasPin"]!.GetValue<bool>());
+        Assert.Equal($"{user}@example.com", me["email"]!.GetValue<string>());
+        Assert.Null(me["pinHash"]);
+        Assert.Null(data["household"]); // no household until a second person joins
+
+        // The second person is a member and joins the household.
+        var lekhaa = await _api.NewProfile(user, "u_l", "Lekhaa", "1111");
+        data = await Data(lekhaa);
+        Assert.Equal("member", data["me"]!["role"]!.GetValue<string>());
+        var members = data["household"]!["members"]!.AsArray();
+        Assert.Equal(2, members.Count);
+        Assert.Contains(members, m => m!["userId"]!.GetValue<string>() == created["profile"]!["id"]!.GetValue<string>() && m["role"]!.GetValue<string>() == "owner");
+
+        // Names are unique per login, PINs must be 4 digits.
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/api/profiles", new { name = "lekhaa", pin = "2222" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/profiles", new { name = "Arun", pin = "12a4" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Wrong_pins_lock_the_profile_and_the_password_resets_it()
+    {
+        var user = Guid.NewGuid();
+        await _api.Owner(user);
+        var c = _api.As(user);
+        async Task<HttpResponseMessage> Unlock(string pin) => await c.PostAsJsonAsync("/api/profiles/u_k/unlock", new { pin });
+
+        var res = await Unlock("0000");
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Contains("4 tries left", await res.Content.ReadAsStringAsync());
+        Assert.True((await Unlock("1234")).IsSuccessStatusCode); // a right PIN clears the count
+
+        for (var i = 0; i < 4; i++) await Unlock("9999");
+        Assert.Equal((HttpStatusCode)423, (await Unlock("9999")).StatusCode);
+        Assert.Equal((HttpStatusCode)423, (await Unlock("1234")).StatusCode); // locked even with the right PIN
+
+        // Forgot PIN: only after entering the account password.
+        res = await c.PostAsJsonAsync("/api/profiles/u_k/pin", new { pin = "5555" });
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.Contains("password-required", await res.Content.ReadAsStringAsync());
+        res = await _api.As(user, justEnteredPassword: true).PostAsJsonAsync("/api/profiles/u_k/pin", new { pin = "5555" });
+        Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+        Assert.NotNull(JsonNode.Parse(await res.Content.ReadAsStringAsync())!["token"]);
+        Assert.True((await Unlock("5555")).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task Nobody_can_set_someone_elses_pin_not_even_the_admin()
+    {
+        var user = Guid.NewGuid();
+        var admin = await _api.Owner(user);
+        var member = await _api.NewProfile(user, "u_l", "Lekhaa", "1111");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync("/api/profiles/u_l/pin", new { pin = "3333" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await member.PostAsJsonAsync("/api/profiles/u_k/pin", new { pin = "3333" })).StatusCode);
+        Assert.True((await _api.As(user).PostAsJsonAsync("/api/profiles/u_l/unlock", new { pin = "1111" })).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task Everyone_can_change_their_own_pin_from_inside_their_profile_only()
+    {
+        var user = Guid.NewGuid();
+        var admin = await _api.Owner(user);
+        var member = await _api.NewProfile(user, "u_l", "Lekhaa", "1111");
+
+        var res = await member.PostAsJsonAsync("/api/profiles/u_l/pin", new { pin = "4444", currentPin = "9999" });
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.True((await member.PostAsJsonAsync("/api/profiles/u_l/pin", new { pin = "4444", currentPin = "1111" })).IsSuccessStatusCode);
+        Assert.True((await admin.PostAsJsonAsync("/api/profiles/u_k/pin", new { pin = "8888", currentPin = "1234" })).IsSuccessStatusCode);
+
+        // Knowing someone's PIN isn't enough to change it from your own profile, admin or not.
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync("/api/profiles/u_l/pin", new { pin = "0000", currentPin = "4444" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _api.As(user).PostAsJsonAsync("/api/profiles/u_l/pin", new { pin = "0000", currentPin = "4444" })).StatusCode);
+
+        var c = _api.As(user);
+        Assert.True((await c.PostAsJsonAsync("/api/profiles/u_l/unlock", new { pin = "4444" })).IsSuccessStatusCode);
+        Assert.True((await c.PostAsJsonAsync("/api/profiles/u_k/unlock", new { pin = "8888" })).IsSuccessStatusCode);
+        // A change by the owner isn't reported as a reset.
+        var wrong = JsonNode.Parse(await (await c.PostAsJsonAsync("/api/profiles/u_l/unlock", new { pin = "1111" })).Content.ReadAsStringAsync())!;
+        Assert.Null(wrong["detail"]!["pinChangedAt"]);
+    }
+
+    [Fact]
+    public async Task After_a_forgot_pin_reset_the_old_pin_says_when_it_was_changed()
+    {
+        var user = Guid.NewGuid();
+        await _api.NewProfile(user, "u_l", "Lekhaa", "1111");
+        var c = _api.As(user);
+        var wrong = JsonNode.Parse(await (await c.PostAsJsonAsync("/api/profiles/u_l/unlock", new { pin = "0000" })).Content.ReadAsStringAsync())!;
+        Assert.Null(wrong["detail"]!["pinChangedAt"]); // never reset
+
+        Assert.True((await _api.As(user, justEnteredPassword: true).PostAsJsonAsync("/api/profiles/u_l/pin", new { pin = "2222" })).IsSuccessStatusCode);
+        wrong = JsonNode.Parse(await (await c.PostAsJsonAsync("/api/profiles/u_l/unlock", new { pin = "1111" })).Content.ReadAsStringAsync())!;
+        Assert.Equal("wrong-pin", wrong["code"]!.GetValue<string>());
+        Assert.NotNull(wrong["detail"]!["pinChangedAt"]);
+    }
+
+    [Fact]
+    public async Task A_forged_or_foreign_profile_token_is_ignored()
+    {
+        var user = Guid.NewGuid();
+        var mine = await _api.Owner(user);
+        var token = mine.DefaultRequestHeaders.GetValues("X-Profile-Token").Single();
+
+        var other = _api.As(Guid.NewGuid());
+        other.DefaultRequestHeaders.Add("X-Profile-Token", token); // another login reusing my token
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync("/api/data")).StatusCode);
+
+        var forged = _api.As(user);
+        forged.DefaultRequestHeaders.Add("X-Profile-Token", "u_k");
+        Assert.Equal(HttpStatusCode.Forbidden, (await forged.GetAsync("/api/data")).StatusCode);
     }
 
     [Fact]
     public async Task Every_module_round_trips_in_the_web_apps_shape()
     {
-        var c = _api.As(Guid.NewGuid());
+        var c = await _api.Owner();
         await Sync(c, FullUpload);
         var data = await Data(c);
 
@@ -184,7 +339,7 @@ public class SyncTests : IClassFixture<ApiFactory>
     [Fact]
     public async Task Edits_and_deletes_apply_and_a_retried_batch_changes_nothing()
     {
-        var c = _api.As(Guid.NewGuid());
+        var c = await _api.Owner();
         await Sync(c, FullUpload);
         await Sync(c, FullUpload); // a retry after a dropped connection
 
@@ -220,7 +375,7 @@ public class SyncTests : IClassFixture<ApiFactory>
     [Fact]
     public async Task Payments_are_append_only_except_for_the_receipt()
     {
-        var c = _api.As(Guid.NewGuid());
+        var c = await _api.Owner();
         await Sync(c, FullUpload);
         await Sync(c, """
         { "payments": { "upsert": [ { "id": "p_1", "itemKind": "bill", "itemId": "b_rent", "amount": 1, "paidOn": "2020-01-01", "paidByUserId": "u_k",
@@ -236,8 +391,8 @@ public class SyncTests : IClassFixture<ApiFactory>
     [Fact]
     public async Task One_login_never_sees_or_changes_another_logins_data()
     {
-        var mine = _api.As(Guid.NewGuid());
-        var other = _api.As(Guid.NewGuid());
+        var mine = await _api.Owner();
+        var other = await _api.Owner();
         await Sync(mine, FullUpload);
 
         // Same ids from another login: stored separately, and deletes don't reach across.
@@ -250,7 +405,7 @@ public class SyncTests : IClassFixture<ApiFactory>
 
         var otherData = await Data(other);
         Assert.Equal("Not yours", One(otherData, "bills", "b_rent")["name"]!.GetValue<string>());
-        Assert.Empty(otherData["users"]!.AsArray());
+        Assert.Single(otherData["users"]!.AsArray()); // only its own admin, who can't remove themselves
         Assert.Empty(otherData["upiTransactions"]!.AsArray());
 
         var myData = await Data(mine);
@@ -262,9 +417,10 @@ public class SyncTests : IClassFixture<ApiFactory>
     [Fact]
     public async Task Bad_values_are_rejected_and_nothing_is_saved()
     {
-        var c = _api.As(Guid.NewGuid());
+        var c = await _api.Owner();
         var res = await c.PostAsync("/api/sync", Body("""
-        { "account": { "configured": true },
+        { "settings": { "importantThreshold": 1, "importantWindowDays": 1, "timelineDays": 1, "defaultReminderDays": [], "channels": { "inApp": true, "email": false },
+                        "emailDigest": "off", "timezone": "UTC", "currency": "USD" },
           "upiTransactions": { "upsert": [ { "id": "ut_1", "date": "2026-11-01", "merchantRaw": "x", "merchantNormalised": "X", "amount": 1, "direction": "sideways",
                                              "category": "food", "categorySource": "manual", "reviewStatus": "confirmed", "sourceType": "csv", "paidByUserId": "u", "createdAt": "2026-12-20T10:00:00Z" } ] } }
         """));
@@ -274,7 +430,7 @@ public class SyncTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
 
         var data = await Data(c);
-        Assert.False(data["account"]!["configured"]!.GetValue<bool>());
+        Assert.Equal("INR", data["settings"]!["currency"]!.GetValue<string>());
         Assert.Empty(data["customReminders"]!.AsArray());
     }
 }

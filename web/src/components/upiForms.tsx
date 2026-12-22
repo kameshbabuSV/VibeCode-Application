@@ -5,7 +5,7 @@ import { money } from '../lib/format'
 import { categorise, categorySourceLabel, normaliseMerchant, parseStatementCsv, parseStatementPdf, upiCategories, upiCategoryLabel, type ParsedRow, type ParseResult } from '../lib/upi'
 import { useStore, type UpiTransactionInput } from '../store/AppStore'
 import type { ISODate, ReviewStatus, UpiCategory } from '../types'
-import { ErrorText, useMembers } from './forms'
+import { ErrorText, PrivateField, useMembers } from './forms'
 import { PasswordInput } from './PasswordFields'
 import { Badge, Button, Field, Input, Modal, MoneyInput, Select, cx } from './ui'
 
@@ -52,6 +52,7 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
   const [onlyReview, setOnlyReview] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [paidBy, setPaidBy] = useState(raw.currentUserId)
+  const [isPrivate, setIsPrivate] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [sourceType, setSourceType] = useState<'csv' | 'pdf'>('csv')
@@ -143,7 +144,9 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
         categoryReason: st.changed ? undefined : r.suggestion.reason,
         reviewStatus: savedStatus(r.direction, st.category),
         sourceType,
-        paidByUserId: paidBy,
+        // Private payments are always the importer's own.
+        paidByUserId: isPrivate ? raw.currentUserId : paidBy,
+        isPrivate: isPrivate || undefined,
       }
     })
     importUpiTransactions(fileName, toSave)
@@ -257,7 +260,7 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="mt-3 flex flex-wrap items-end gap-3">
-        {members.length > 1 && (
+        {members.length > 1 && !isPrivate && (
           <Field label="Whose statement is this?" className="w-48">
             <Select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
               {members.map((u) => (
@@ -268,6 +271,7 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
             </Select>
           </Field>
         )}
+        <PrivateField checked={isPrivate} onChange={setIsPrivate} what="these payments" className="w-full sm:w-auto" />
         <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
           <input type="checkbox" checked={onlyReview} onChange={(e) => setOnlyReview(e.target.checked)} className="size-4 rounded border-slate-300" />
           Only rows that need a category
@@ -391,6 +395,7 @@ export function UpiEntryModal({ onClose }: { onClose: () => void }) {
   const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
   const [paidBy, setPaidBy] = useState(raw.currentUserId)
+  const [isPrivate, setIsPrivate] = useState(false)
   const [remember, setRemember] = useState(false)
   const [error, setError] = useState('')
 
@@ -414,7 +419,8 @@ export function UpiEntryModal({ onClose }: { onClose: () => void }) {
       categoryReason: category ? undefined : suggestion?.reason,
       reviewStatus: savedStatus(direction, chosen),
       sourceType: 'manual',
-      paidByUserId: paidBy,
+      paidByUserId: isPrivate ? raw.currentUserId : paidBy,
+      isPrivate: isPrivate || undefined,
       note: note.trim() || undefined,
     })
     if (remember && category && category !== 'uncategorized') rememberMerchant(key, category)
@@ -455,7 +461,7 @@ export function UpiEntryModal({ onClose }: { onClose: () => void }) {
             <option value="credit">Received (not an expense)</option>
           </Select>
         </Field>
-        {members.length > 1 && (
+        {members.length > 1 && !isPrivate && (
           <Field label="Paid by">
             <Select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
               {members.map((u) => (
@@ -472,6 +478,7 @@ export function UpiEntryModal({ onClose }: { onClose: () => void }) {
         <Field label="Note (optional)" className="sm:col-span-2">
           <Input value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
+        <PrivateField checked={isPrivate} onChange={setIsPrivate} what="this payment" className="sm:col-span-2" />
         {category && category !== 'uncategorized' && key && (
           <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="size-4 rounded border-slate-300" />

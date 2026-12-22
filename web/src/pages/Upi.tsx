@@ -14,6 +14,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ExportMenu } from "../components/ExportMenu";
 import { RowMenu } from "../components/RowMenu";
 import {
@@ -23,6 +24,8 @@ import {
   UpiEntryModal,
 } from "../components/upiForms";
 import { UpiReport } from "../components/UpiReport";
+import { UpiMatches } from "../components/UpiMatches";
+import { BudgetsCard } from "../components/Budgets";
 import {
   Badge,
   Button,
@@ -38,6 +41,7 @@ import {
   Toggle,
   cx,
   useConfirm,
+  PrivateMark,
 } from "../components/ui";
 import { addDays, formatDate, formatMonth, startOfMonth } from "../lib/dates";
 import { exportMerchantRules, exportUpiTransactions } from "../lib/export";
@@ -75,11 +79,16 @@ export function UpiPayments() {
   const reviewCount = all.filter(
     (t) => t.reviewStatus === "needs-review",
   ).length;
-  const [view, setView] = useState<View>(reviewCount ? "review" : "all");
+  const [params] = useSearchParams();
+  const [view, setView] = useState<View>(
+    reviewCount && !params.get("q") ? "review" : "all",
+  );
   const [section, setSection] = useState<"payments" | "report">("payments");
-  const [month, setMonth] = useState<string>(today.slice(0, 7));
+  const [month, setMonth] = useState<string>(
+    params.get("m") ?? today.slice(0, 7),
+  );
   const [category, setCategory] = useState<UpiCategory | "">("");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(params.get("q") ?? "");
   const [selected, setSelected] = useState<Set<Id>>(new Set());
   const [prompt, setPrompt] = useState<{
     merchantKey: string;
@@ -278,6 +287,7 @@ export function UpiPayments() {
         </Card>
       ) : (
         <>
+          <UpiMatches className="mt-6" />
           <div className="mt-6">
             <Tabs
               value={section}
@@ -526,6 +536,7 @@ export function UpiPayments() {
                     />
                   )}
                 </Card>
+                <BudgetsCard month={month} />
                 <MerchantRules />
               </div>
             </div>
@@ -573,6 +584,7 @@ function UpiRow({
           <div className="min-w-0">
             <p className="truncate font-medium text-slate-900">
               {t.merchantNormalised}
+              {t.isPrivate && <PrivateMark />}
             </p>
             <p
               className="truncate text-xs text-slate-500"

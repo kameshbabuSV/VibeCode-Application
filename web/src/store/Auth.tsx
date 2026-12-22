@@ -2,6 +2,7 @@ import type { Session as SupabaseSession, User as SupabaseUser } from '@supabase
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 import { authMessage, supabase } from '../lib/supabase'
+import { setProfileToken } from '../lib/api'
 import type { Id } from '../types'
 
 // Authentication. With Supabase configured (web/.env.local) sign-up, email codes,
@@ -43,6 +44,8 @@ interface Auth {
   resetPassword(password: string): Result
   /** Settings: change password while signed in (current password re-checked, no email code). */
   changePassword(current: string, next: string): Result
+  /** Re-checks the account password (e.g. before resetting a forgotten profile PIN). */
+  confirmPassword(password: string): Result
 }
 
 const AuthContext = createContext<Auth | null>(null)
@@ -74,6 +77,15 @@ function toSession(s: SupabaseSession): Session {
 
 const hasPassword = (u: SupabaseUser | undefined) => !!u?.user_metadata?.password_set
 
+/** Signing out closes the open profile too, so the next sign-in starts at the profile picker. */
+function forgetOpenProfiles() {
+  setProfileToken(null)
+  for (let i = sessionStorage.length - 1; i >= 0; i--) {
+    const key = sessionStorage.key(i)
+    if (key?.startsWith('life-maintenance:profile:')) sessionStorage.removeItem(key)
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const sb = supabase
   const [sbSession, setSbSession] = useState<SupabaseSession | null>(null)
@@ -86,7 +98,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSbSession(data.session)
       setReady(true)
     })
-    const { data } = sb.auth.onAuthStateChange((_event, session) => setSbSession(session))
+    const { data } = sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') forgetOpenProfiles() // also when the session ends on its own
+      setSbSession(session)
+    })
     return () => data.subscription.unsubscribe()
   }, [sb])
 
@@ -107,6 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const logout = useCallback(async () => {
+    forgetOpenProfiles()
     if (!sb) {
       localStorage.removeItem(SESSION_KEY)
       setMockSession(null)
@@ -131,6 +147,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         verifyResetCode: noSupabase,
         resetPassword: noSupabase,
         changePassword: noSupabase,
+        async confirmPassword(password) {
+          const a = MOCK_ACCOUNTS.find((m) => m.accountId === mockSession?.accountId)
+          return a && a.password === password ? null : 'That password is incorrect.'
+        },
       }
     return {
       mode: 'supabase',
@@ -179,6 +199,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (check.error) return check.error.code === 'invalid_credentials' ? 'Your current password is incorrect.' : authMessage(check.error)
         const { error } = await sb.auth.updateUser({ password: next, data: { password_set: true } })
         return error ? authMessage(error) : null
+      },
+      async confirmPassword(password) {
+        const email = sbSession?.user.email
+        if (!email) return 'You are signed out. Sign in again.'
+        // Signing in again gives a token that says "password entered just now", which the API asks for.
+        const { error } = await sb.auth.signInWithPassword({ email, password })
+        if (error) return error.code === 'invalid_credentials' ? 'That password is incorrect.' : authMessage(error)
+        return null
       },
     }
   }, [sb, ready, mockSession, sbSession, signIn, logout])
