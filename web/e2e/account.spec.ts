@@ -5,7 +5,7 @@ import { openPage, signIn } from './helpers'
 
 test('the public page explains how to delete an account, without signing in', async ({ page }) => {
   await page.goto('/delete-account')
-  await expect(page.getByRole('heading', { name: 'Delete your LivSync account' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Delete your KleanAspect account' })).toBeVisible()
   await expect(page.getByText(/Settings/).first()).toBeVisible()
   await page.getByRole('link', { name: 'Sign in to delete' }).click()
   await expect(page).toHaveURL(/\/login$/)

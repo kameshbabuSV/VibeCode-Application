@@ -10,7 +10,7 @@ const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null
 
 /** Shown when an email/password pair doesn't match. Deliberately the same whether the email has no
- *  account or the password is wrong, so the sign-in form can't be used to find out who uses LivSync. */
+ *  account or the password is wrong, so the sign-in form can't be used to find out who uses KleanAspect. */
 export const WRONG_SIGN_IN = 'Email or password is incorrect.'
 
 /** Turns Supabase Auth errors into plain sentences for the forms. */
@@ -21,7 +21,7 @@ export function authMessage(error: { message?: string; code?: string; status?: n
   // No answer from Supabase at all: offline, or the request was blocked. (supabase-js also uses
   // AuthRetryableFetchError for 5xx answers, so only a missing status means "no connection".)
   if (!error.status && (error.name === 'AuthRetryableFetchError' || /failed to fetch|network ?error|load failed/i.test(msg)))
-    return "Can't reach LivSync. Check your internet connection and try again."
+    return "Can't reach KleanAspect. Check your internet connection and try again."
   // The email provider refused or failed (SMTP settings, provider outage, daily limit).
   if (/error sending .*email|sending .*email failed|smtp/i.test(msg))
     return "We couldn't send the email just now. Try again in a few minutes. If it keeps happening, contact support."
@@ -35,6 +35,6 @@ export function authMessage(error: { message?: string; code?: string; status?: n
   if (code === 'same_password') return 'The new password must be different from the current one.'
   if (code === 'email_address_invalid') return 'Enter a valid email address.'
   if (code === 'user_not_found') return 'No account uses that email.'
-  if (error.status && error.status >= 500) return 'LivSync sign-in is having trouble right now. Try again in a minute.'
+  if (error.status && error.status >= 500) return 'KleanAspect sign-in is having trouble right now. Try again in a minute.'
   return msg || 'Something went wrong. Try again.'
 }

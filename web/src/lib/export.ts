@@ -59,7 +59,7 @@ export function downloadCsv(
   columns: string[],
   rows: CsvValue[][],
 ) {
-  downloadFile(`livsync-${name}-${today}.csv`, toCsv(columns, rows));
+  downloadFile(`kleanaspect-${name}-${today}.csv`, toCsv(columns, rows));
 }
 
 // ---------------------------------------------------------------- per-module exports
@@ -471,7 +471,7 @@ export function exportSpendingSummary(
     periods.reduce((s, p) => s + p.count, 0),
   ]);
   downloadFile(
-    `livsync-upi-${grouping}-wise-${from}-to-${to}.csv`,
+    `kleanaspect-upi-${grouping}-wise-${from}-to-${to}.csv`,
     toCsv(
       [
         label,
@@ -497,7 +497,7 @@ export function exportUpiRange(data: AppData, from: string, to: string) {
         (a.time ?? "").localeCompare(b.time ?? ""),
     );
   downloadFile(
-    `livsync-upi-payments-${from}-to-${to}.csv`,
+    `kleanaspect-upi-payments-${from}-to-${to}.csv`,
     toCsv(
       [
         "Date",

@@ -43,7 +43,7 @@ export function Calendar() {
 
   const exportIcs = () => {
     const upcoming = items.filter((i) => !i.done && i.dueDate >= today)
-    downloadFile(`livsync-${today}.ics`, buildIcs(upcoming), 'text/calendar;charset=utf-8')
+    downloadFile(`kleanaspect-${today}.ics`, buildIcs(upcoming), 'text/calendar;charset=utf-8')
   }
 
   return (

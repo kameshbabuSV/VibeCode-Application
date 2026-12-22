@@ -2,10 +2,10 @@ import { LogIn } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { AuthShell } from './AuthShell'
 
-/** Public page (no sign-in): how to delete a LivSync account. App stores ask for a web link like this. */
+/** Public page (no sign-in): how to delete a KleanAspect account. App stores ask for a web link like this. */
 export function DeleteAccountInfo() {
   return (
-    <AuthShell title="Delete your LivSync account" subtitle="You can delete your account and all its data at any time, from inside the app.">
+    <AuthShell title="Delete your KleanAspect account" subtitle="You can delete your account and all its data at any time, from inside the app.">
       <div className="space-y-4 text-sm text-slate-600">
         <ol className="list-decimal space-y-1.5 pl-5">
           <li>Sign in and open the admin profile (the first profile on the account).</li>

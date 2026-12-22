@@ -26,6 +26,8 @@ if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } port)
 }
 
 builder.Services.AddScoped<CurrentAccount>();
+// The app was called LivSync when these keys were made. The name is part of how profile tokens are
+// encrypted, so it stays: changing it would sign every device out of its profile.
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("LivSync");
 // With a database, the encryption keys behind profile tokens live there, so a restart,
 // a redeploy or a sleeping free-tier server doesn't ask everyone for their PIN again.
@@ -51,7 +53,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 
 // Allowed web origins: a JSON array in appsettings, or one comma-separated value from the
-// environment on a host (Cors__Origins=https://livsync.onrender.com,https://livsync.app).
+// environment on a host (Cors__Origins=https://kleanaspect-web.onrender.com,https://kleanaspect.app).
 var webOrigins = (builder.Configuration["Cors:Origins"] is { Length: > 0 } originList
         ? originList.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         : builder.Configuration.GetSection("Cors:Origins").Get<string[]>())

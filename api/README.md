@@ -1,4 +1,4 @@
-# LivSync API
+# KleanAspect API
 
 ASP.NET Core (.NET 9) Web API · EF Core + Npgsql · Supabase Postgres + Supabase Auth.
 
@@ -21,7 +21,7 @@ one opened with its PIN (`X-Profile-Token`, see below).
 
 1. **Authentication → Sign In / Providers → Email**: Email enabled, *Confirm email* on, minimum password length **12**.
 2. **Authentication → Emails → Templates**: the app asks for a **code**, not a link. Put `{{ .Token }}` in these templates:
-   - *Confirm signup* and *Magic Link* (both are used for the sign-up code), e.g. `Your LivSync code is {{ .Token }}`
+   - *Confirm signup* and *Magic Link* (both are used for the sign-up code), e.g. `Your KleanAspect code is {{ .Token }}`
    - *Reset Password*, e.g. `Your password reset code is {{ .Token }}`
 3. **Built-in email limits**: Supabase's built-in mailer only delivers to your project team's addresses, a few per hour.
    That's enough for testing. For real users, add custom SMTP (e.g. Resend) under **Authentication → Emails → SMTP**.

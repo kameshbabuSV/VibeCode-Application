@@ -18,8 +18,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon-180x180.png'],
       manifest: {
-        name: 'LivSync',
-        short_name: 'LivSync',
+        name: 'KleanAspect',
+        short_name: 'KleanAspect',
         description: 'Bills, subscriptions, vehicles, savings and reminders for your household.',
         lang: 'en-IN',
         id: '/',

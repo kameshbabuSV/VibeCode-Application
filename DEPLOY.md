@@ -1,4 +1,4 @@
-# Deploying LivSync for testers
+# Deploying KleanAspect for testers
 
 | Piece | Where | Config in repo |
 |---|---|---|
@@ -50,12 +50,12 @@ The free API instance sleeps after 15 minutes without traffic, and the first req
 - **Authentication → Emails → SMTP Settings:** turn on custom SMTP. The built-in sender is for testing only: it is heavily rate-limited and may only send to your own team's addresses. Options:
   - Resend (free tier, needs a domain you own)
   - Gmail with an app password (`smtp.gmail.com`, port 465; fine for a small circle)
-- **Email templates:** change the wording to say LivSync.
+- **Email templates:** change the wording to say KleanAspect.
 
 ## 3. Android APK
 
 1. Open pwabuilder.com and enter the web address. It reads the manifest and service worker.
-2. **Package for stores → Android**, and keep the package ID it suggests (or set one, e.g. `app.livsync.twa`). Download the zip.
+2. **Package for stores → Android**, and keep the package ID it suggests (or set one, e.g. `app.kleanaspect.twa`). Download the zip.
 3. The zip contains the APK, the **signing key** and an `assetlinks.json`.
    - Back up the key and its passwords somewhere safe. Without the key you can't ship updates to the same app.
    - Never commit the key.

@@ -779,7 +779,7 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
       open
       onClose={onClose}
       title={`Update ${goal.name}`}
-      description="LivSync only tracks what you set aside — it never moves or invests money."
+      description="KleanAspect only tracks what you set aside — it never moves or invests money."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>

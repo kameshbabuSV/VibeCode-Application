@@ -27,7 +27,7 @@ function useSteps(): Step[] {
       title: `Welcome, ${user.name.split(' ')[0]}`,
       body: (
         <>
-          LivSync keeps track of the things that keep a home running: bills, subscriptions, vehicles, savings, documents and
+          KleanAspect keeps track of the things that keep a home running: bills, subscriptions, vehicles, savings, documents and
           reminders. You get told before anything is due, so nothing slips. Here’s a quick look around. It takes about a minute.
         </>
       ),

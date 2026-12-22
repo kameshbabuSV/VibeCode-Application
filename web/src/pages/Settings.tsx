@@ -242,7 +242,7 @@ function DeleteAccountCard({ onBackup }: { onBackup: () => void }) {
       <CardHeader title="Delete account" icon={Trash2} />
       <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-slate-600">
-          Permanently delete this LivSync account: every profile, bill, payment, document and uploaded file, and the login itself. This can't be undone.
+          Permanently delete this KleanAspect account: every profile, bill, payment, document and uploaded file, and the login itself. This can't be undone.
         </p>
         <Button variant="danger" icon={Trash2} onClick={() => setOpen(true)} className="shrink-0">
           Delete account…
@@ -294,7 +294,7 @@ function DeleteAccountModal({ onClose, onBackup }: { onClose: () => void; onBack
       if (key?.startsWith('life-maintenance:') && key !== 'life-maintenance:appearance') localStorage.removeItem(key)
     }
     await logout()
-    navigate('/login', { replace: true, state: { notice: 'Your LivSync account and all its data have been deleted.' } })
+    navigate('/login', { replace: true, state: { notice: 'Your KleanAspect account and all its data have been deleted.' } })
   }
 
   return (
@@ -520,7 +520,7 @@ export function Settings() {
   const [threshold, setThreshold] = useState<number | ''>(s.importantThreshold)
   const [confirmReset, setConfirmReset] = useState(false)
 
-  const exportData = () => downloadFile(`livsync-backup-${today}.json`, JSON.stringify(data, null, 2), 'application/json')
+  const exportData = () => downloadFile(`kleanaspect-backup-${today}.json`, JSON.stringify(data, null, 2), 'application/json')
 
   return (
     <>

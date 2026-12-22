@@ -131,7 +131,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : 'Something wen
 function Picker({ profiles, remote, onPick, onAdd }: { profiles: ProfileCard[]; remote: boolean; onPick: (p: ProfileCard) => void; onAdd: () => void }) {
   return (
     <div>
-      <h1 className="text-center text-2xl font-semibold tracking-tight text-slate-900">Who's using LivSync?</h1>
+      <h1 className="text-center text-2xl font-semibold tracking-tight text-slate-900">Who's using KleanAspect?</h1>
       <p className="mt-1 text-center text-sm text-slate-500">Choose your profile and enter its PIN.</p>
       <ul className="mx-auto mt-8 grid max-w-xl grid-cols-2 gap-3 sm:grid-cols-3">
         {profiles.map((p) => (
