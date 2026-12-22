@@ -21,6 +21,7 @@ export const collections = [
   'upiImports',
   'budgets',
   'documents',
+  'settleEntries',
 ] as const satisfies readonly (keyof AppData)[]
 
 type RecordChanges = { upsert: unknown[]; delete: Id[] }

@@ -40,6 +40,7 @@ public class DataSnapshot
     public required List<UpiImportBatch> UpiImports { get; init; }
     public required List<Budget> Budgets { get; init; }
     public required List<HouseholdDocument> Documents { get; init; }
+    public required List<SettleEntry> SettleEntries { get; init; }
 }
 
 public interface IRecordChanges
@@ -85,6 +86,7 @@ public class ChangeSet
     public RecordChanges<UpiImportBatch>? UpiImports { get; set; }
     public RecordChanges<Budget>? Budgets { get; set; }
     public RecordChanges<HouseholdDocument>? Documents { get; set; }
+    public RecordChanges<SettleEntry>? SettleEntries { get; set; }
 }
 
 public static class DataEndpoints
@@ -128,6 +130,7 @@ public static class DataEndpoints
                 UpiImports = await db.UpiImports.AsNoTracking().ToListAsync(),
                 Budgets = await db.Budgets.AsNoTracking().ToListAsync(),
                 Documents = see.Filter(await db.Documents.AsNoTracking().ToListAsync()),
+                SettleEntries = await db.SettleEntries.AsNoTracking().ToListAsync(),
             });
         }).WithSummary("Everything on the login this profile may see (all modules)");
 
@@ -199,8 +202,13 @@ public static class DataEndpoints
             await Apply(db, db.Bills, changes.Bills, accountId, see.Rules<Bill>(), log.For<Bill>("bills", b => (b.Name, null, n.PrivateTo(b))));
             await Apply(db, db.BillOccurrences, changes.Occurrences, accountId, see.Rules<BillOccurrence>());
             await Apply(db, db.Subscriptions, changes.Subscriptions, accountId, see.Rules<Subscription>(), log.For<Subscription>("subscriptions", x => (x.Name, null, n.PrivateTo(x))));
-            // Payments are append-only: once recorded, only the receipt can be attached or removed.
-            await Apply(db, db.Payments, changes.Payments, accountId, see.Rules<Payment>((saved, sent) => saved.Receipt = sent.Receipt),
+            // Payments are append-only: once recorded, only the receipt and who owes for it (Settle up) can change.
+            await Apply(db, db.Payments, changes.Payments, accountId, see.Rules<Payment>((saved, sent) =>
+                {
+                    saved.Receipt = sent.Receipt;
+                    saved.OnBehalfOfUserId = sent.OnBehalfOfUserId;
+                    saved.OwingQuery = sent.OwingQuery;
+                }),
                 log.For<Payment>("payments", p => (n.Item(p.ItemKind == PaymentItemKind.Bill ? "bill" : "subscription", p.ItemId), p.Amount, n.PrivateToOf(p.ItemKind == PaymentItemKind.Bill ? "bill" : "subscription", p.ItemId)), added: "paid", updated: "updated the receipt of"));
             await Apply(db, db.Vehicles, changes.Vehicles, accountId, see.Rules<Vehicle>(), log.For<Vehicle>("vehicles", v => (v.Name, null, n.PrivateTo(v))));
             await Apply(db, db.FuelLogs, changes.FuelLogs, accountId, see.Rules<FuelLog>(), log.For<FuelLog>("fuelLogs", f => (n.Item("vehicle", f.VehicleId), f.TotalCost, n.PrivateToOf("vehicle", f.VehicleId))));
@@ -216,6 +224,8 @@ public static class DataEndpoints
             await Apply(db, db.UpiImports, changes.UpiImports, accountId, activity: log.For<UpiImportBatch>("upiImports", u => (u.FileName, u.RowCount, null), added: "imported"));
             await Apply(db, db.Budgets, changes.Budgets, accountId, activity: log.For<Budget>("budgets", b => (b.Category is { } c ? LifeMaintenance.Core.EnumText.Format(typeof(UpiCategory), c) : "all spending", b.MonthlyLimit, null)));
             await Apply(db, db.Documents, changes.Documents, accountId, see.Rules<HouseholdDocument>(), log.For<HouseholdDocument>("documents", d => (d.Title, null, d.IsPrivate ? d.OwnerUserId : null)));
+            await Apply(db, db.SettleEntries, changes.SettleEntries, accountId, activity: log.For<SettleEntry>("settleEntries",
+                e => (e.Kind == SettleKind.Settlement ? $"settle-up payment from {n.Profile(e.PaidByUserId)} to {n.Profile(e.ForUserId)}" : $"{e.Title} · paid by {n.Profile(e.PaidByUserId)} for {n.Profile(e.ForUserId)}", e.Amount, null)));
             log.Summarise(Count(changes));
             db.Activity.AddRange(log.Entries);
 
@@ -331,7 +341,7 @@ public static class DataEndpoints
     {
         c.Users, c.Bills, c.Occurrences, c.Subscriptions, c.Payments, c.Vehicles, c.FuelLogs, c.Maintenance, c.VehicleDocuments,
         c.SavingsGoals, c.SavingsTransactions, c.CustomReminders, c.ReminderResolutions, c.UpiTransactions, c.MerchantMappings, c.UpiImports,
-        c.Budgets, c.Documents,
+        c.Budgets, c.Documents, c.SettleEntries,
     }.OfType<IRecordChanges>();
 
     static int Count(ChangeSet c) => Parts(c).Sum(p => p.Count);
@@ -403,6 +413,7 @@ public class ItemNames
         foreach (var x in await db.Subscriptions.AsNoTracking().Select(x => new { x.Id, x.Name, x.IsPrivate, x.OwnerUserId }).ToListAsync()) n._names[("subscription", x.Id)] = (x.Name, Owner(x.IsPrivate, x.OwnerUserId));
         foreach (var x in await db.Vehicles.AsNoTracking().Select(x => new { x.Id, x.Name, x.IsPrivate, x.OwnerUserId }).ToListAsync()) n._names[("vehicle", x.Id)] = (x.Name, Owner(x.IsPrivate, x.OwnerUserId));
         foreach (var x in await db.SavingsGoals.AsNoTracking().Select(x => new { x.Id, x.Name, x.IsPrivate, x.OwnerUserId }).ToListAsync()) n._names[("goal", x.Id)] = (x.Name, Owner(x.IsPrivate, x.OwnerUserId));
+        foreach (var x in await db.Profiles.AsNoTracking().Select(x => new { x.Id, x.Name }).ToListAsync()) n._names[("profile", x.Id)] = (x.Name, null);
         // Records in this batch win (a bill added together with its first payment).
         foreach (var x in changes.Bills?.Upsert ?? []) n._names[("bill", x.Id)] = (x.Name, Owner(x.IsPrivate, x.OwnerUserId));
         foreach (var x in changes.Subscriptions?.Upsert ?? []) n._names[("subscription", x.Id)] = (x.Name, Owner(x.IsPrivate, x.OwnerUserId));
@@ -414,6 +425,7 @@ public class ItemNames
     public string Item(string kind, string id) => _names.TryGetValue((kind, id), out var v) ? v.Name : "(removed)";
     public string? PrivateToOf(string kind, string id) => _names.TryGetValue((kind, id), out var v) ? v.PrivateTo : null;
     public string? PrivateTo(OwnedItem item) => item.IsPrivate ? item.OwnerUserId : null;
+    public string Profile(string id) => _names.TryGetValue(("profile", id), out var v) ? v.Name : "a removed profile";
 }
 
 /// <summary>Collects the history lines for one sync batch.</summary>

@@ -16,6 +16,7 @@ export const upiCategories: { value: UpiCategory; label: string; color: string }
   { value: 'entertainment', label: 'Entertainment', color: 'bg-fuchsia-500' },
   { value: 'household', label: 'Household', color: 'bg-teal-500' },
   { value: 'personal', label: 'Personal', color: 'bg-indigo-500' },
+  { value: 'sip', label: 'SIP / Investments', color: 'bg-lime-600' },
   { value: 'transfers', label: 'Transfers / Excluded', color: 'bg-slate-400' },
   { value: 'uncategorized', label: 'Uncategorized', color: 'bg-slate-300' },
 ]
@@ -56,7 +57,10 @@ const defaultRules: { category: UpiCategory; keywords: string[] }[] = [
 const ambiguousMerchants = ['AMAZON', 'FLIPKART', 'PAYTM', 'MEESHO', 'JIOMART', 'TATA CLIQ', 'SNAPDEAL', 'GOOGLE PAY', 'PHONEPE']
 
 /** Narrations that look like moving your own money, not spending it. */
-const selfTransferHints = ['SELF', 'OWN ACCOUNT', 'OWN A C', 'TRANSFER TO SELF', 'SWEEP', 'FD BOOKING', 'CREDIT CARD BILL', 'CC PAYMENT', 'ZERODHA', 'GROWW', 'UPSTOX', 'MUTUAL FUND']
+/** Investment platforms and SIP mandates (checked before the everyday rules). */
+const sipKeywords = ['SIP', 'MUTUAL FUND', 'MUTUAL FUNDS', 'MF', 'GROWW', 'ZERODHA', 'COIN BY ZERODHA', 'KUVERA', 'PAYTM MONEY', 'UPSTOX', 'ICCL', 'INDIAN CLEARING', 'BSE STAR', 'ET MONEY', 'SCRIPBOX', 'NPS', 'PPF']
+
+const selfTransferHints = ['SELF', 'OWN ACCOUNT', 'OWN A C', 'TRANSFER TO SELF', 'SWEEP', 'FD BOOKING', 'CREDIT CARD BILL', 'CC PAYMENT']
 
 // ------------------------------------------------------------------ normalisation
 
@@ -128,6 +132,10 @@ export function categorise(input: { merchantNormalised: string; merchantRaw: str
   const selfHint = selfTransferHints.find((k) => hasKeyword(raw, k) || hasKeyword(merchant, k))
   if (selfHint)
     return { category: 'transfers', source: 'default-rule', reason: `Looks like a transfer ("${selfHint}") — check before counting`, reviewStatus: 'needs-review' }
+
+  // SIPs and other investments: money set aside, not spent.
+  const sip = sipKeywords.find((k) => hasKeyword(raw, k) || hasKeyword(merchant, k))
+  if (sip) return { category: 'sip', source: 'default-rule', reason: `Looks like an investment ("${sip}")`, reviewStatus: 'needs-review' }
 
   // 2. Merchants that sell everything: don't guess.
   const ambiguous = ambiguousMerchants.find((k) => hasKeyword(merchant, k))

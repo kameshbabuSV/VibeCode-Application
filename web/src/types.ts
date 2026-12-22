@@ -25,6 +25,8 @@ export interface User {
   tourSeenAt?: string
   /** The first profile on a login is the admin; everyone added later is a member. */
   role?: ProfileRole
+  /** Where other members can pay this person back (Settle up's "Pay via UPI"). */
+  upiId?: string
   /** False for profiles from before PINs (their owner sets one when they next open it). */
   hasPin?: boolean
   /** Demo sign-in only: the PIN's hash, kept in this browser. Real logins keep PINs on the server. */
@@ -216,6 +218,39 @@ export interface Payment {
   recordedAt: string
   /** Photo or PDF of the receipt, if one was attached. */
   receipt?: ReceiptFile
+  /** Settle up: the member who owes the payer for this payment. Absent: the payer's own payment. */
+  onBehalfOfUserId?: Id
+  /** Set when the member who owes says it's wrong; it stops counting until cleared. */
+  owingQuery?: OwingQuery
+}
+
+/** "This isn't right": raised by the member who owes, cleared by fixing or confirming the entry. */
+export interface OwingQuery {
+  byUserId: Id
+  reason: string
+  at: string
+}
+
+/**
+ * One Settle up line. Either way round it means "forUserId owes paidByUserId the amount":
+ * an expense (A paid for something B is responsible for) or a settlement (B paid A back).
+ */
+export interface SettleEntry {
+  id: Id
+  kind: 'expense' | 'settlement'
+  title?: string
+  amount: number
+  date: ISODate
+  paidByUserId: Id
+  forUserId: Id
+  method?: PaymentMethod
+  note?: string
+  receipt?: ReceiptFile
+  createdByUserId: Id
+  createdAt: string
+  query?: OwingQuery
+  /** The imported UPI payment this entry was made from, if any (so it isn't added twice). */
+  upiTransactionId?: Id
 }
 
 export type FuelType = 'petrol' | 'diesel' | 'cng' | 'electric' | 'hybrid'
@@ -347,6 +382,7 @@ export type UpiCategory =
   | 'entertainment'
   | 'household'
   | 'personal'
+  | 'sip'
   | 'transfers'
   | 'uncategorized'
 
@@ -469,4 +505,5 @@ export interface AppData {
   upiImports: UpiImportBatch[]
   budgets: Budget[]
   documents: HouseholdDocument[]
+  settleEntries: SettleEntry[]
 }

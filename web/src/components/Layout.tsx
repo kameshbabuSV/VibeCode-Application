@@ -21,6 +21,7 @@ import {
   Smartphone,
   Users,
   X,
+  HandCoins,
   type LucideIcon,
 } from 'lucide-react'
 import { SearchPalette } from './SearchPalette'
@@ -28,6 +29,7 @@ import { BrandMark, Wordmark } from './Brand'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { dueItems, reminderItems } from '../lib/selectors'
+import { newForMe, owingLines, readSettleSeen } from '../lib/settle'
 import { useCurrentUser, useStore } from '../store/AppStore'
 import { useAuth } from '../store/Auth'
 import { Avatar, cx } from './ui'
@@ -45,6 +47,7 @@ const nav: NavItem[] = [
   { to: '/subscriptions', label: 'Subscription Tracker', icon: Repeat },
   { to: '/upi', label: 'UPI Payments', icon: Smartphone },
   { to: '/household', label: 'Household', icon: House },
+  { to: '/settle-up', label: 'Settle up', icon: HandCoins },
   { to: '/vehicles', label: 'Vehicle Companion', icon: Car },
   { to: '/savings', label: 'Savings Commitments', icon: PiggyBank },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays },
@@ -60,6 +63,30 @@ function useAttentionCount() {
     const items = reminderItems(dueItems(data, today), data.reminderResolutions, today)
     return items.filter((i) => i.view === 'today' || i.view === 'overdue').length
   }, [data, today])
+}
+
+/** Settle up entries others recorded for this profile since it last opened the page. */
+function useSettleNewCount() {
+  const { raw } = useStore()
+  const [seenAt, setSeenAt] = useState(() => readSettleSeen(raw.currentUserId))
+  useEffect(() => {
+    const update = () => setSeenAt(readSettleSeen(raw.currentUserId))
+    update()
+    window.addEventListener('settle-seen', update)
+    window.addEventListener('storage', update)
+    return () => {
+      window.removeEventListener('settle-seen', update)
+      window.removeEventListener('storage', update)
+    }
+  }, [raw.currentUserId])
+  return useMemo(() => newForMe(owingLines(raw), raw.currentUserId, seenAt).length, [raw, seenAt])
+}
+
+/** Settle up needs someone to owe: hidden for a one-profile account. */
+function useNav() {
+  const { raw } = useStore()
+  const members = raw.household?.members.filter((m) => m.status === 'active').length ?? 1
+  return members > 1 ? nav : nav.filter((n) => n.to !== '/settle-up')
 }
 
 function Logo() {
@@ -128,6 +155,8 @@ function UserSwitcher() {
 
 function Sidebar({ onNavigate, onSearch }: { onNavigate?: () => void; onSearch: () => void }) {
   const attention = useAttentionCount()
+  const settleNew = useSettleNewCount()
+  const items = useNav()
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
   return (
     <div className="keep-colors flex min-h-full flex-col bg-navy-950 px-3 py-4">
@@ -143,7 +172,7 @@ function Sidebar({ onNavigate, onSearch }: { onNavigate?: () => void; onSearch: 
         <kbd className="rounded border border-white/15 px-1.5 text-[10px]">{mac ? '⌘K' : 'Ctrl K'}</kbd>
       </button>
       <nav data-tour="nav" className="mt-4 flex-1 space-y-0.5">
-        {nav.map((item) => (
+        {items.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -161,6 +190,11 @@ function Sidebar({ onNavigate, onSearch }: { onNavigate?: () => void; onSearch: 
             <span className="flex-1">{item.label}</span>
             {item.to === '/reminders' && attention > 0 && (
               <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[11px] font-semibold text-white">{attention}</span>
+            )}
+            {item.to === '/settle-up' && settleNew > 0 && (
+              <span className="rounded-full bg-brand-500 px-1.5 py-0.5 text-[11px] font-semibold text-white" title="New entries for you">
+                {settleNew}
+              </span>
             )}
             {item.release && <span className="text-[10px] font-medium text-slate-500" title={`Planned for release ${item.release.slice(1)}`}>{item.release}</span>}
           </NavLink>

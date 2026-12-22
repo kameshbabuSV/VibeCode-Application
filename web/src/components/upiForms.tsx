@@ -3,8 +3,9 @@ import { useMemo, useRef, useState } from 'react'
 import { formatDate } from '../lib/dates'
 import { money } from '../lib/format'
 import { categorise, categorySourceLabel, normaliseMerchant, parseStatementCsv, parseStatementPdf, upiCategories, upiCategoryLabel, type ParsedRow, type ParseResult } from '../lib/upi'
-import { useStore, type UpiTransactionInput } from '../store/AppStore'
-import type { ISODate, ReviewStatus, UpiCategory } from '../types'
+import { canSetUpiFor, usualFor } from '../lib/settle'
+import { useStore, type UpiImportRow } from '../store/AppStore'
+import type { Id, ISODate, ReviewStatus, UpiCategory } from '../types'
 import { ErrorText, PrivateField, useMembers } from './forms'
 import { PasswordInput } from './PasswordFields'
 import { Badge, Button, Field, Input, Modal, MoneyInput, Select, cx } from './ui'
@@ -40,6 +41,10 @@ interface RowState {
   /** The user picked the category (vs. accepting the suggestion). */
   changed: boolean
   remember: boolean
+  /** Who it was for, when not the payer (goes to Settle up). */
+  forUserId?: Id
+  /** "What was this for?" — asked when there's no category. */
+  note: string
 }
 
 export function ImportStatementModal({ onClose }: { onClose: () => void }) {
@@ -67,7 +72,7 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
     setFileName(name)
     setSourceType(type)
     setResult(parsed)
-    setState(Object.fromEntries(parsed.rows.map((r) => [r.key, { include: !r.duplicate, category: r.suggestion.category, changed: false, remember: false }])))
+    setState(Object.fromEntries(parsed.rows.map((r) => [r.key, { include: !r.duplicate, category: r.suggestion.category, changed: false, remember: false, note: '' }])))
   }
 
   const readPdf = async (name: string, bytes: ArrayBuffer, pdfPassword?: string) => {
@@ -122,14 +127,22 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
   )
   const reviewCount = rows.filter((r) => state[r.key] && needsReview(r)).length
 
+  const shared = members.length > 1 && !isPrivate
+  const forOf = (key: string) => state[key]?.forUserId ?? paidBy
+  const bulkFor = (userId: Id) => {
+    for (const key of selected) if (rows.find((r) => r.key === key)?.direction === 'debit') set(key, { forUserId: userId })
+    setSelected(new Set())
+  }
+
   const bulk = (category: UpiCategory) => {
     for (const key of selected) set(key, { category, changed: true })
     setSelected(new Set())
   }
 
   const save = () => {
-    const toSave: UpiTransactionInput[] = included.map((r) => {
+    const toSave: UpiImportRow[] = included.map((r) => {
       const st = state[r.key]
+      const payer = isPrivate ? raw.currentUserId : paidBy
       return {
         date: r.date,
         time: r.time,
@@ -147,6 +160,8 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
         // Private payments are always the importer's own.
         paidByUserId: isPrivate ? raw.currentUserId : paidBy,
         isPrivate: isPrivate || undefined,
+        note: st.note.trim() || undefined,
+        forUserId: shared && st.forUserId && st.forUserId !== payer ? st.forUserId : undefined,
       }
     })
     importUpiTransactions(fileName, toSave)
@@ -280,6 +295,16 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
           <div className="flex items-center gap-2 pb-1 text-sm">
             <span className="text-slate-600">{selected.size} selected →</span>
             <CategorySelect value="uncategorized" onChange={bulk} compact className="w-44" />
+            {shared && (
+              <Select value="" onChange={(e) => e.target.value && bulkFor(e.target.value)} aria-label="Set For" className="!w-auto !py-1 !text-xs">
+                <option value="">Set For…</option>
+                {members.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.id === raw.currentUserId ? 'Me' : u.name}
+                  </option>
+                ))}
+              </Select>
+            )}
           </div>
         )}
       </div>
@@ -301,12 +326,16 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
               <th className="px-2 py-2">Payment</th>
               <th className="px-2 py-2 text-right">Amount</th>
               <th className="px-2 py-2">Category</th>
+              {shared && <th className="px-2 py-2">For</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {visible.map((r) => {
               const st = state[r.key]
               const ambiguous = r.suggestion.source === 'unresolved'
+              const canFor = shared && canSetUpiFor(r)
+              const forUser = forOf(r.key)
+              const usual = canFor && forUser === paidBy ? usualFor(raw, r.merchantNormalised, paidBy) : undefined
               return (
                 <tr key={r.key} className={cx(!st.include && 'bg-slate-50/70 text-slate-400')}>
                   <td className="px-3 py-2 align-top">
@@ -349,13 +378,47 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
                         Always use for this merchant
                       </label>
                     )}
+                    {st.category === 'uncategorized' && (
+                      <Input
+                        value={st.note}
+                        onChange={(e) => set(r.key, { note: e.target.value })}
+                        placeholder="What was this for?"
+                        aria-label="What was this for?"
+                        className="mt-1 !py-1 !text-xs"
+                      />
+                    )}
                   </td>
+                  {shared && (
+                    <td className="min-w-[8rem] px-2 py-2 align-top">
+                      {canFor && (
+                        <>
+                          <Select
+                            value={forUser}
+                            onChange={(e) => set(r.key, { forUserId: e.target.value })}
+                            aria-label="For"
+                            className={cx('!py-1 !text-xs', forUser !== paidBy && '!bg-sky-50 !text-sky-800 ring-sky-300')}
+                          >
+                            {members.map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.id === raw.currentUserId ? 'Me' : u.name}
+                              </option>
+                            ))}
+                          </Select>
+                          {usual && (
+                            <button type="button" className="mt-1 text-left text-xs font-medium text-brand-700 hover:underline" onClick={() => set(r.key, { forUserId: usual })}>
+                              Usually for {members.find((m) => m.id === usual)?.name ?? 'someone'} — apply
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </td>
+                  )}
                 </tr>
               )
             })}
             {!visible.length && (
               <tr>
-                <td colSpan={5} className="px-5 py-8 text-center text-sm text-slate-500">
+                <td colSpan={shared ? 6 : 5} className="px-5 py-8 text-center text-sm text-slate-500">
                   Nothing needs a category. 🎉
                 </td>
               </tr>
@@ -377,6 +440,7 @@ export function ImportStatementModal({ onClose }: { onClose: () => void }) {
       )}
       <p className="mt-3 text-xs text-slate-500">
         Rows saved without a category stay in <strong>Needs review</strong> and don't count towards totals until you choose one.
+        {shared && ' Payments set “For” someone else are added to Settle up.'}
       </p>
     </Modal>
   )
@@ -475,8 +539,12 @@ export function UpiEntryModal({ onClose }: { onClose: () => void }) {
         <Field label="UPI reference (optional)">
           <Input value={reference} onChange={(e) => setReference(e.target.value)} inputMode="numeric" placeholder="12-digit UTR" />
         </Field>
-        <Field label="Note (optional)" className="sm:col-span-2">
-          <Input value={note} onChange={(e) => setNote(e.target.value)} />
+        <Field
+          label={chosen === 'uncategorized' ? 'What was this for?' : 'Note (optional)'}
+          className="sm:col-span-2"
+          hint={chosen === 'uncategorized' ? 'No category yet — a short note helps you sort it later.' : undefined}
+        >
+          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={chosen === 'uncategorized' ? 'e.g. Gift for Amma, school project material' : undefined} />
         </Field>
         <PrivateField checked={isPrivate} onChange={setIsPrivate} what="this payment" className="sm:col-span-2" />
         {category && category !== 'uncategorized' && key && (

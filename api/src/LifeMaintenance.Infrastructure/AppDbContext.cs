@@ -47,6 +47,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
     public DbSet<Budget> Budgets => Set<Budget>();
     public DbSet<HouseholdDocument> Documents => Set<HouseholdDocument>();
     public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
+    public DbSet<SettleEntry> SettleEntries => Set<SettleEntry>();
 
     /// <summary>JSON settings for nested values stored in jsonb columns (enums spelled like the web app).</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -110,6 +111,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
             e.Property(x => x.PayeeUpiId).HasMaxLength(256);
         });
         b.Entity<HouseholdDocument>().Property(x => x.File).AsJson();
+        b.Entity<SettleEntry>(e =>
+        {
+            e.HasIndex(x => new { x.AccountId, x.Date });
+            e.Property(x => x.Receipt).AsJson();
+            e.Property(x => x.Query).AsJson();
+        });
         b.Entity<ActivityEntry>(e =>
         {
             e.HasKey(x => x.Id);
@@ -122,6 +129,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
         {
             e.HasIndex(x => new { x.AccountId, x.ItemId });
             e.Property(x => x.Receipt).AsJson();
+            e.Property(x => x.OwingQuery).AsJson();
         });
         b.Entity<FuelLog>(e =>
         {

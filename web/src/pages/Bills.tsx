@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BillFormModal, OccurrenceEditModal, PaymentModal } from '../components/forms'
 import { RowMenu } from '../components/RowMenu'
-import { Badge, Button, Card, EmptyState, Input, PageHeader, Person, Select, StatusBadge, Tabs, cx, useConfirm, type ConfirmOptions, PrivateMark } from '../components/ui'
+import { Badge, Button, Card, EmptyState, Input, PageHeader, Person, PersonName, Select, StatusBadge, Tabs, cx, useConfirm, type ConfirmOptions, PrivateMark } from '../components/ui'
 import { addDays, formatDate, formatDateLong, relativeDay, sameMonth } from '../lib/dates'
 import { billCategoryLabel, frequencyLabel, money, paymentMethodLabel } from '../lib/format'
 import { allOccurrenceViews, nextDueFor, type OccurrenceView } from '../lib/selectors'
@@ -380,6 +380,12 @@ export function PaymentHistory({ billId }: { billId: string }) {
                 <td className="hidden px-5 py-3 text-slate-600 sm:table-cell">{p.method ? paymentMethodLabel[p.method] : '—'}</td>
                 <td className="px-5 py-3">
                   <Person userId={p.paidByUserId} />
+                  {p.onBehalfOfUserId && (
+                    <Link to="/settle-up" className={cx('mt-0.5 block text-xs hover:underline', p.owingQuery ? 'text-amber-700' : 'text-slate-500')}>
+                      for <PersonName userId={p.onBehalfOfUserId} />
+                      {p.owingQuery ? ' · queried' : ''}
+                    </Link>
+                  )}
                 </td>
                 <td className="px-5 py-3 text-right">
                   <PaymentReceipt payment={p} />

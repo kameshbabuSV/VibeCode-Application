@@ -2,7 +2,8 @@ import { Link2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { formatDate } from '../lib/dates'
 import { money } from '../lib/format'
-import { findMatches, targetName } from '../lib/matching'
+import { findMatches, targetName, type MatchSuggestion } from '../lib/matching'
+import { owerFor } from '../lib/settle'
 import { useStore } from '../store/AppStore'
 import { Badge, Button, Card, CardHeader, TextLink } from './ui'
 
@@ -13,6 +14,10 @@ export function UpiMatches({ compact = false, className }: { compact?: boolean; 
   const [showAll, setShowAll] = useState(false)
   if (!matches.length) return null
   const shown = compact ? matches.slice(0, 3) : showAll ? matches : matches.slice(0, 5)
+  // Settle up: a payment for a bill or subscription someone else is responsible for makes them owe the payer.
+  const owerOf = (m: MatchSuggestion) => owerFor(m.target.kind === 'bill' ? m.target.bill : m.target.sub, m.tx.paidByUserId)
+  const name = (id: string) => (id === data.currentUserId ? 'you' : (data.users.find((u) => u.id === id)?.name ?? 'someone'))
+  const owing = matches.filter((m) => owerOf(m)).length
 
   const accept = (m: (typeof matches)[number]) =>
     linkUpiPayment(m.tx.id, m.target.kind === 'bill' ? { kind: 'bill', occurrenceId: m.target.occurrenceId } : { kind: 'subscription', subscriptionId: m.target.subscriptionId })
@@ -25,8 +30,8 @@ export function UpiMatches({ compact = false, className }: { compact?: boolean; 
         icon={Link2}
         action={
           !compact && matches.length > 1 ? (
-            <Button size="sm" variant="secondary" onClick={() => matches.forEach(accept)}>
-              Confirm all
+            <Button size="sm" variant="secondary" onClick={() => matches.forEach(accept)} title={owing ? `${owing} of them will be added to Settle up` : undefined}>
+              Confirm all{owing ? ` · ${owing} to Settle up` : ''}
             </Button>
           ) : compact ? (
             <TextLink to="/upi">{matches.length > 3 ? `All ${matches.length}` : 'UPI payments'}</TextLink>
@@ -47,6 +52,11 @@ export function UpiMatches({ compact = false, className }: { compact?: boolean; 
                   ({m.target.kind === 'bill' ? 'due' : 'renews'} {formatDate(m.target.dueDate)}, {money(m.target.expected)})
                 </span>
               </p>
+              {owerOf(m) && (
+                <p className="mt-0.5 text-xs text-brand-700">
+                  {name(owerOf(m)!) === 'you' ? 'You' : name(owerOf(m)!)} will owe {name(m.tx.paidByUserId)} {money(m.tx.amount)} (Settle up)
+                </p>
+              )}
               <div className="mt-1 flex flex-wrap gap-1">
                 {m.reasons.map((r) => (
                   <Badge key={r} tone="emerald">

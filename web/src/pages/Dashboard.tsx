@@ -5,6 +5,7 @@ import { ProductTour } from '../components/ProductTour'
 import { DueRow } from '../components/DueRow'
 import { QuickStart } from '../components/QuickStart'
 import { BudgetAlerts, MoneyFlowCard } from '../components/Budgets'
+import { SettleAlert } from '../components/SettleAlert'
 import { UpiMatches } from '../components/UpiMatches'
 import { BillFormModal, PaymentModal, RenewModal, SubscriptionFormModal } from '../components/forms'
 import { Avatar, Badge, Button, Card, CardHeader, Chips, EmptyState, PersonName, ProgressBar, StatCard, TextLink, cx } from '../components/ui'
@@ -294,6 +295,7 @@ export function Dashboard() {
 
         <div className="space-y-6">
           <BudgetAlerts />
+          <SettleAlert />
           <MoneyFlowCard onlyUserId={scope === 'mine' ? me : undefined} />
           <HouseholdWidget items={allItems} />
           <SavingsWidget inScope={recordInScope} />
