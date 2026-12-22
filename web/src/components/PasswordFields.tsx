@@ -113,7 +113,7 @@ export function NewPasswordFields({
       <Field label="Confirm password">
         <PasswordInput value={confirm} onChange={onConfirm} autoComplete="new-password" />
       </Field>
-      {confirm && confirm !== password && <p className="-mt-2 text-xs text-rose-600">Passwords don't match.</p>}
+      {confirm && confirm !== password && <p className="-mt-2 text-xs text-rose-600">Passwords do not match.</p>}
     </div>
   )
 }
@@ -121,6 +121,6 @@ export function NewPasswordFields({
 /** Error text for the new-password step, or null when it's fine to submit. */
 export function newPasswordError(password: string, confirm: string): string | null {
   if (!isStrongPassword(password)) return 'Choose a stronger password — meet all four rules, or use the suggestion.'
-  if (password !== confirm) return "Passwords don't match."
+  if (password !== confirm) return 'Password and Confirm password do not match. Please enter the same password in both fields.'
   return null
 }

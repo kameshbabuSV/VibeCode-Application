@@ -109,7 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email: string, password: string): Result => {
       if (!sb) {
         const a = MOCK_ACCOUNTS.find((m) => m.username === email.trim().toLowerCase() && m.password === password)
-        if (!a) return 'Incorrect username or password.'
+        if (!a) return 'Username or password is incorrect.'
         const next: Session = { accountId: a.accountId, username: a.username, email: a.email, seed: a.seed, signedInAt: new Date().toISOString() }
         localStorage.setItem(SESSION_KEY, JSON.stringify(next))
         setMockSession(next)
