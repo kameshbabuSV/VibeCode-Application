@@ -28,3 +28,111 @@ body {
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/* Wrong PIN: the dots shake. */
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+
+/* ---------------------------------------------------------------- Appearance (per device)
+   Large text: every size is in rem, so scaling the root scales the whole app.
+   Dark mode: the app is built from the slate scale and white surfaces, so dark mode swaps those
+   colours (and the pale tints of the accent colours) instead of restyling every component. */
+
+html.text-large {
+  font-size: 112.5%;
+}
+
+html.dark {
+  color-scheme: dark;
+  --color-white: #151e2e;
+  --color-slate-50: #0c1320;
+  --color-slate-100: #1d2738;
+  --color-slate-200: #2b3649;
+  --color-slate-300: #3d495e;
+  --color-slate-400: #7d889b;
+  --color-slate-500: #9aa4b5;
+  --color-slate-600: #b5bdca;
+  --color-slate-700: #cdd4de;
+  --color-slate-800: #e1e6ed;
+  --color-slate-900: #f1f4f8;
+
+  --color-brand-50: #15243f;
+  --color-brand-100: #1b3057;
+  --color-brand-200: #27457c;
+  --color-brand-700: #9cc6ff;
+  --color-brand-800: #c2dbff;
+  --color-rose-50: #35161f;
+  --color-rose-100: #471b28;
+  --color-rose-200: #6a2838;
+  --color-rose-700: #fda4af;
+  --color-rose-800: #fecdd3;
+  --color-emerald-50: #0f2c24;
+  --color-emerald-100: #133a2f;
+  --color-emerald-200: #1e5442;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+  --color-emerald-900: #d1fae5;
+  --color-amber-50: #30240c;
+  --color-amber-100: #3e2f10;
+  --color-amber-200: #5d4516;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-sky-50: #0c2838;
+  --color-sky-200: #174a63;
+  --color-sky-700: #7dd3fc;
+  --color-violet-50: #241a42;
+  --color-violet-200: #3d2d6e;
+  --color-violet-700: #c4b5fd;
+  --color-orange-50: #331d0e;
+  --color-orange-200: #5e3417;
+  --color-orange-700: #fdba74;
+}
+
+/* Text that must stay white (on blue buttons, avatars) and accent text that needs to be lighter on dark. */
+html.dark .text-white,
+html.dark .hover\:text-white:hover {
+  color: #fff;
+}
+html.dark .text-brand-600,
+html.dark .hover\:text-brand-700:hover {
+  color: #7db0ff;
+}
+html.dark .text-rose-600 {
+  color: #fb7185;
+}
+html.dark .text-emerald-600 {
+  color: #34d399;
+}
+html.dark .text-violet-600,
+html.dark .text-sky-600,
+html.dark .text-orange-600 {
+  filter: brightness(1.6);
+}
+html.dark .bg-slate-900\/50,
+html.dark .bg-slate-900\/40 {
+  background-color: rgb(0 0 0 / 0.6);
+}
+html.dark .bg-white\/90 {
+  background-color: rgb(21 30 46 / 0.9);
+}
+
+/* The sidebar is dark in both themes: give it back the original colours. */
+html.dark .keep-colors {
+  --color-white: #fff;
+  --color-slate-50: oklch(98.4% 0.003 247.858);
+  --color-slate-100: oklch(96.8% 0.007 247.896);
+  --color-slate-200: oklch(92.9% 0.013 255.508);
+  --color-slate-300: oklch(86.9% 0.022 252.894);
+  --color-slate-400: oklch(70.4% 0.04 256.788);
+  --color-slate-500: oklch(55.4% 0.046 257.417);
+  --color-slate-600: oklch(44.6% 0.043 257.281);
+  --color-slate-700: oklch(37.2% 0.044 257.287);
+  --color-slate-800: oklch(27.9% 0.041 260.031);
+  --color-slate-900: oklch(20.8% 0.042 265.755);
+}
+html.dark .text-navy-900 {
+  color: #e1e6ed;
+}

@@ -13,7 +13,7 @@ import type {
   Subscription,
 } from '../types'
 import { addDays, addMonths, diffDays, sameMonth, startOfMonth } from './dates'
-import { billCategoryLabel, documentTypeLabel, money, subscriptionCategoryLabel } from './format'
+import { billCategoryLabel, documentTypeLabel, householdDocumentKindLabel, money, subscriptionCategoryLabel } from './format'
 import { datesBetween, monthlyEquivalent } from './recurrence'
 
 // ---------------------------------------------------------------------------
@@ -147,7 +147,7 @@ export function subscriptionMonthly(sub: Subscription) {
 // reminder centre. Each record stays in its own module; this is only a view.
 // ---------------------------------------------------------------------------
 
-export type ModuleKey = 'bills' | 'subscriptions' | 'vehicles' | 'savings' | 'reminders'
+export type ModuleKey = 'bills' | 'subscriptions' | 'vehicles' | 'savings' | 'documents' | 'reminders'
 
 export interface DueItem {
   id: string
@@ -274,6 +274,23 @@ export function dueItems(data: AppData, today: ISODate): DueItem[] {
         reminderDays: [2],
       })
     }
+  }
+
+  // Documents — passports, policies, warranties… that expire
+  for (const doc of data.documents) {
+    if (!doc.expiresOn || doc.expiresOn > horizon) continue
+    const holder = doc.holderUserId ? data.users.find((u) => u.id === doc.holderUserId)?.name.split(' ')[0] : undefined
+    items.push({
+      id: `hdoc:${doc.id}:${doc.expiresOn}`,
+      module: 'documents',
+      title: `${doc.title} ${doc.expiresOn < today ? 'expired' : 'expires'}`,
+      subtitle: [householdDocumentKindLabel[doc.kind], holder].filter(Boolean).join(' · '),
+      dueDate: doc.expiresOn,
+      done: false,
+      href: `/documents?d=${doc.id}`,
+      responsibleUserId: doc.holderUserId ?? doc.ownerUserId,
+      reminderDays: doc.reminderDaysBefore,
+    })
   }
 
   // Custom reminders

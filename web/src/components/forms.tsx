@@ -1,9 +1,8 @@
+import { ReceiptPicker, uploadIfPicked } from './Receipts'
 import { useState, type ReactNode } from 'react'
 import { formatDateLong } from '../lib/dates'
 import { billCategoryLabel, frequencyLabel, money, paymentMethodLabel, subscriptionCategoryLabel } from '../lib/format'
 import { goalSaved, type OccurrenceView } from '../lib/selectors'
-import { currencyInfo } from '../lib/locale'
-import { MemberForm, emptyMember, toInput } from './MemberForm'
 import { useStore } from '../store/AppStore'
 import type {
   Bill,
@@ -18,13 +17,40 @@ import type {
   Subscription,
   SubscriptionCategory,
 } from '../types'
-import { Button, Field, Input, Modal, MoneyInput, ReminderDaysPicker, Select, Textarea, Toggle } from './ui'
+import { Button, Field, Input, Modal, MoneyInput, ReminderDaysPicker, Select, Textarea, Toggle, cx } from './ui'
+import { Lock, Smartphone } from 'lucide-react'
+import { emiFor } from '../lib/loans'
+import { isPhone, isUpiId, upiPayLink } from '../lib/upiPay'
 
 /** Active profiles in the household (or just the current user). */
 export function useMembers() {
   const { raw } = useStore()
   const active = raw.household?.members.filter((m) => m.status === 'active').map((m) => m.userId) ?? [raw.currentUserId]
   return raw.users.filter((u) => active.includes(u.id))
+}
+
+/**
+ * "Private": only the person who adds the item sees it (not other members, not even the admin).
+ * Offered when adding, and to the item's owner when editing.
+ */
+export function PrivateField({ checked, onChange, ownerUserId, className, what = 'it' }: { checked: boolean; onChange: (v: boolean) => void; ownerUserId?: Id; className?: string; what?: string }) {
+  const { raw, isAdmin } = useStore()
+  if (ownerUserId && ownerUserId !== raw.currentUserId) return null
+  const alone = raw.users.length < 2
+  return (
+    <label className={cx('flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5', checked ? 'border-violet-300 bg-violet-50/60' : 'border-slate-200', className)}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-violet-600" />
+      <span className="min-w-0">
+        <span className="flex items-center gap-1.5 text-sm font-medium text-slate-800">
+          <Lock className="size-3.5 text-violet-600" /> Private
+        </span>
+        <span className="block text-xs text-slate-500">
+          Only you will see {what}
+          {alone ? ', including anyone who joins this login later.' : isAdmin ? '. Other members won’t.' : ' — not other members, not even the admin.'}
+        </span>
+      </span>
+    </label>
+  )
 }
 
 export function ErrorText({ children }: { children: ReactNode }) {
@@ -59,13 +85,35 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
   const [startDate, setStartDate] = useState<ISODate>(bill?.recurrence.startDate ?? today)
   const [method, setMethod] = useState<PaymentMethod | ''>(bill?.paymentMethod ?? '')
   const [responsible, setResponsible] = useState<Id>(bill?.responsibleUserId ?? raw.currentUserId)
+  const [isPrivate, setIsPrivate] = useState(!!bill?.isPrivate)
   const [reminders, setReminders] = useState<number[]>(bill?.reminderDaysBefore ?? raw.settings.defaultReminderDays)
   const [priority, setPriority] = useState<Priority>(bill?.priority ?? 'normal')
   const [notes, setNotes] = useState(bill?.notes ?? '')
+  const [payeeUpi, setPayeeUpi] = useState(bill?.payeeUpiId ?? '')
+  const [principal, setPrincipal] = useState<number | ''>(bill?.loan?.principal ?? '')
+  const [rate, setRate] = useState<number | ''>(bill?.loan?.annualRate ?? '')
+  const [tenure, setTenure] = useState<number | ''>(bill?.loan?.tenureMonths ?? '')
+  const [paidBefore, setPaidBefore] = useState<number | ''>(bill?.loan?.paidBefore ?? 0)
+  const [lender, setLender] = useState(bill?.loan?.lender ?? '')
+  const [issuer, setIssuer] = useState(bill?.card?.issuer ?? '')
+  const [last4, setLast4] = useState(bill?.card?.last4 ?? '')
+  const [limit, setLimit] = useState<number | ''>(bill?.card?.creditLimit ?? '')
   const [error, setError] = useState('')
+
+  const isLoan = category === 'loan'
+  const isCard = category === 'credit-card'
+  const hasLoan = isLoan && principal !== '' && principal > 0 && tenure !== '' && tenure > 0
+  const emi = hasLoan ? emiFor(Number(principal), Number(rate || 0), Number(tenure)) : 0
 
   const submit = () => {
     if (!name.trim()) return setError('Give the bill a name.')
+    if (payeeUpi.trim() && !isUpiId(payeeUpi)) return setError('That UPI ID doesn’t look right. It should look like name@bank, e.g. landlord@okhdfc.')
+    if (isLoan && principal !== '' && principal > 0) {
+      if (tenure === '' || tenure < 1) return setError('Enter the loan tenure in months.')
+      if (rate !== '' && (rate < 0 || rate > 60)) return setError('Interest rate should be between 0 and 60% a year.')
+      if (paidBefore !== '' && paidBefore > tenure) return setError('EMIs already paid can’t be more than the tenure.')
+    }
+    if (isCard && last4 && !/^\d{4}$/.test(last4)) return setError('Card last 4 digits should be 4 numbers.')
     if (amount === '' || amount <= 0) return setError(amountType === 'variable' ? 'Enter an estimated amount.' : 'Enter the bill amount.')
     if (frequency === 'custom' && (intervalDays === '' || intervalDays < 1)) return setError('Custom interval must be at least 1 day.')
     const id = saveBill(
@@ -82,6 +130,14 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
         status: bill?.status ?? 'active',
         ownerUserId: bill?.ownerUserId ?? raw.currentUserId,
         responsibleUserId: responsible,
+        isPrivate,
+        payeeUpiId: payeeUpi.trim() || undefined,
+        loan: hasLoan
+          ? { principal: Number(principal), annualRate: Number(rate || 0), tenureMonths: Number(tenure), paidBefore: Number(paidBefore || 0), lender: lender.trim() || undefined }
+          : undefined,
+        card: isCard && (issuer.trim() || last4 || limit !== '')
+          ? { issuer: issuer.trim() || undefined, last4: last4 || undefined, creditLimit: limit === '' ? undefined : limit }
+          : undefined,
       },
       bill?.id,
     )
@@ -161,7 +217,69 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
           </Select>
         </Field>
 
-        {members.length > 1 && (
+        {isLoan && (
+          <fieldset className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:col-span-2 sm:grid-cols-2">
+            <legend className="px-1 text-sm font-semibold text-slate-700">Loan details (optional)</legend>
+            <p className="-mt-1 text-xs text-slate-500 sm:col-span-2">Fill these in to see how much is still owed and how many EMIs are left.</p>
+            <Field label="Amount borrowed">
+              <MoneyInput value={principal} onChange={setPrincipal} placeholder="e.g. 500000" />
+            </Field>
+            <Field label="Interest rate (% a year)">
+              <Input type="number" min={0} step="0.01" value={rate} onChange={(e) => setRate(e.target.value === '' ? '' : Number(e.target.value))} placeholder="e.g. 8.5" />
+            </Field>
+            <Field label="Tenure (months)">
+              <Input type="number" min={1} value={tenure} onChange={(e) => setTenure(e.target.value === '' ? '' : Number(e.target.value))} placeholder="e.g. 60" />
+            </Field>
+            <Field label="EMIs already paid" hint="Before you started tracking it here.">
+              <Input type="number" min={0} value={paidBefore} onChange={(e) => setPaidBefore(e.target.value === '' ? '' : Number(e.target.value))} />
+            </Field>
+            <Field label="Lender (optional)" className="sm:col-span-2">
+              <Input value={lender} onChange={(e) => setLender(e.target.value)} placeholder="e.g. SBI, HDFC Bank" />
+            </Field>
+            {hasLoan && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-sm sm:col-span-2">
+                <span className="text-slate-600">
+                  Calculated EMI: <span className="font-semibold text-slate-900">{money(Math.round(emi))}</span>
+                </span>
+                {Math.round(emi) !== amount && (
+                  <Button size="sm" variant="secondary" onClick={() => setAmount(Math.round(emi))}>
+                    Use as bill amount
+                  </Button>
+                )}
+              </div>
+            )}
+          </fieldset>
+        )}
+
+        {isCard && (
+          <fieldset className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:col-span-2 sm:grid-cols-3">
+            <legend className="px-1 text-sm font-semibold text-slate-700">Card details (optional)</legend>
+            <Field label="Bank / issuer">
+              <Input value={issuer} onChange={(e) => setIssuer(e.target.value)} placeholder="e.g. ICICI" />
+            </Field>
+            <Field label="Last 4 digits">
+              <Input inputMode="numeric" maxLength={4} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} placeholder="1234" />
+            </Field>
+            <Field label="Credit limit">
+              <MoneyInput value={limit} onChange={setLimit} placeholder="0" />
+            </Field>
+            <p className="text-xs text-slate-500 sm:col-span-3">
+              Set amount type to Variable. When each statement comes, use “Change this period” to enter the statement total and minimum due.
+            </p>
+          </fieldset>
+        )}
+
+        <Field
+          label="Payee UPI ID (optional)"
+          hint="If you add it, “Pay” opens your UPI app (GPay, PhonePe, Paytm…) with the amount filled in. Leave empty to just mark bills as paid."
+          className="sm:col-span-2"
+        >
+          <Input value={payeeUpi} onChange={(e) => setPayeeUpi(e.target.value)} placeholder="e.g. landlord@okhdfc" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+        </Field>
+
+        <PrivateField checked={isPrivate} onChange={setIsPrivate} ownerUserId={bill?.ownerUserId} what="this bill and its payments" className="sm:col-span-2" />
+
+        {members.length > 1 && !isPrivate && (
           <Field label="Responsible for paying" hint="Everyone on this login can see the bill; this says whose job it is." className="sm:col-span-2">
             <Select value={responsible} onChange={(e) => setResponsible(e.target.value)}>
               {members.map((u) => (
@@ -204,16 +322,32 @@ function PaymentForm({ view, onClose }: { view: OccurrenceView; onClose: () => v
   const [method, setMethod] = useState<PaymentMethod | ''>(bill.paymentMethod ?? '')
   const [paidBy, setPaidBy] = useState<Id>(raw.currentUserId)
   const [note, setNote] = useState('')
+  const [receipt, setReceipt] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   const effectiveAmount = amount === '' && needsActual ? remaining : amount
   const isPartial = typeof effectiveAmount === 'number' && effectiveAmount < remaining
+  const minimum = occurrence.minimumDue !== undefined ? Math.max(occurrence.minimumDue - view.paid, 0) : undefined
+  const upiLink =
+    bill.payeeUpiId && typeof effectiveAmount === 'number' && effectiveAmount > 0
+      ? upiPayLink({ upiId: bill.payeeUpiId, payeeName: bill.name, amount: effectiveAmount, note: `${bill.name} ${occurrence.dueDate.slice(0, 7)}`, currency: raw.settings.currency })
+      : undefined
 
-  const submit = () => {
+  const submit = async () => {
     if (needsActual && (actual === '' || actual <= 0)) return setError("Enter this period's actual bill amount.")
     if (effectiveAmount === '' || effectiveAmount <= 0) return setError('Enter the amount you paid.')
     if (paidOn > today) return setError("Payment date can't be in the future.")
+    setBusy(true)
+    let uploaded
+    try {
+      uploaded = await uploadIfPicked(receipt)
+    } catch (e) {
+      setBusy(false)
+      return setError(`Receipt upload failed: ${e instanceof Error ? e.message : 'try again'}. Remove the receipt to save without it.`)
+    }
     recordPayment({
+      receipt: uploaded,
       occurrenceId: occurrence.id,
       amount: effectiveAmount,
       paidOn,
@@ -236,11 +370,49 @@ function PaymentForm({ view, onClose }: { view: OccurrenceView; onClose: () => v
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit}>{isPartial ? 'Record partial payment' : 'Mark as paid'}</Button>
+          <Button onClick={submit} disabled={busy}>{busy ? 'Uploading receipt…' : isPartial ? 'Record partial payment' : 'Mark as paid'}</Button>
         </>
       }
     >
+      {bill.payeeUpiId && (
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 text-sm">
+              <p className="font-medium text-emerald-900">Pay with a UPI app</p>
+              <p className="truncate text-xs text-emerald-800">To {bill.payeeUpiId}</p>
+            </div>
+            {upiLink ? (
+              <a
+                href={upiLink}
+                onClick={() => setMethod('upi')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+              >
+                <Smartphone className="size-4" /> Pay {money(effectiveAmount as number)}
+              </a>
+            ) : (
+              <span className="text-xs text-emerald-800">Enter the amount first</span>
+            )}
+          </div>
+          <p className="mt-2 text-xs text-emerald-800">
+            {isPhone()
+              ? 'Your UPI app opens with the amount filled in. Pay there with your UPI PIN, then come back and tap “Mark as paid”.'
+              : 'UPI apps open from a phone. On a computer, pay from your phone, then mark it as paid here.'}
+          </p>
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {minimum !== undefined && remaining > 0 && (
+          <div className="flex flex-wrap gap-2 sm:col-span-2">
+            <Button size="sm" variant={effectiveAmount === remaining ? 'primary' : 'secondary'} onClick={() => setAmount(remaining)}>
+              Pay full {money(remaining)}
+            </Button>
+            {minimum > 0 && minimum < remaining && (
+              <Button size="sm" variant={effectiveAmount === minimum ? 'primary' : 'secondary'} onClick={() => setAmount(minimum)}>
+                Pay minimum {money(minimum)}
+              </Button>
+            )}
+          </div>
+        )}
         {needsActual && (
           <Field label="Actual bill amount" hint={`Estimated ${money(occurrence.amountDue)}. Only this period changes.`} className="sm:col-span-2">
             <MoneyInput
@@ -275,10 +447,12 @@ function PaymentForm({ view, onClose }: { view: OccurrenceView; onClose: () => v
         <Field label="Note (optional)" className="sm:col-span-2">
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reference number, receipt details…" />
         </Field>
+        <ReceiptPicker file={receipt} onChange={setReceipt} className="sm:col-span-2" />
       </div>
       {isPartial && (
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
           This is a partial payment. {money(remaining - (effectiveAmount as number))} will remain due for this period.
+          {minimum !== undefined && (effectiveAmount as number) >= minimum && bill.category === 'credit-card' && ' The minimum due is covered, but the card company will charge interest on the rest.'}
         </p>
       )}
       <p className="mt-3 text-xs text-slate-500">Payments are saved as separate history entries and never overwrite earlier ones.</p>
@@ -297,13 +471,18 @@ function OccurrenceEditForm({ view, onClose }: { view: OccurrenceView; onClose: 
   const { updateOccurrence } = useStore()
   const [amount, setAmount] = useState<number | ''>(view.occurrence.amountDue)
   const [dueDate, setDueDate] = useState(view.occurrence.dueDate)
+  const isCard = view.bill.category === 'credit-card'
+  const [minimumDue, setMinimumDue] = useState<number | ''>(view.occurrence.minimumDue ?? '')
   const [error, setError] = useState('')
   const submit = () => {
     if (amount === '' || amount <= 0) return setError('Amount must be greater than zero.')
     if (amount < view.paid) return setError(`Already ${money(view.paid)} paid for this period.`)
+    if (minimumDue !== '' && minimumDue > amount) return setError('Minimum due can’t be more than the statement total.')
+    const nextMin = minimumDue === '' ? undefined : minimumDue
     updateOccurrence(view.occurrence.id, {
       amountDue: amount !== view.occurrence.amountDue ? amount : undefined,
       dueDate: dueDate !== view.occurrence.dueDate ? dueDate : undefined,
+      ...(isCard && nextMin !== view.occurrence.minimumDue ? { minimumDue: nextMin } : {}),
     })
     onClose()
   }
@@ -323,12 +502,17 @@ function OccurrenceEditForm({ view, onClose }: { view: OccurrenceView; onClose: 
       }
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Amount for this period">
+        <Field label={isCard ? 'Statement total' : 'Amount for this period'}>
           <MoneyInput value={amount} onChange={setAmount} autoFocus />
         </Field>
         <Field label="Due date for this period">
           <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </Field>
+        {isCard && (
+          <Field label="Minimum due (optional)" hint="From the statement. Paying it avoids a late fee; interest still applies on the rest.">
+            <MoneyInput value={minimumDue} onChange={setMinimumDue} placeholder="0" />
+          </Field>
+        )}
       </div>
       <ErrorText>{error}</ErrorText>
     </Modal>
@@ -349,6 +533,7 @@ export function SubscriptionFormModal({ open, onClose, sub, onSaved }: { open: b
   const [autoRenew, setAutoRenew] = useState<'yes' | 'no' | 'unknown'>(sub?.autoRenew ?? 'yes')
   const [isTrial, setIsTrial] = useState(!!sub?.trialEndsOn)
   const [responsible, setResponsible] = useState<Id>(sub?.responsibleUserId ?? raw.currentUserId)
+  const [isPrivate, setIsPrivate] = useState(!!sub?.isPrivate)
   const [reminders, setReminders] = useState<number[]>(sub?.reminderDaysBefore ?? raw.settings.defaultReminderDays)
   const [notes, setNotes] = useState(sub?.notes ?? '')
   const [error, setError] = useState('')
@@ -371,6 +556,7 @@ export function SubscriptionFormModal({ open, onClose, sub, onSaved }: { open: b
         notes: notes.trim() || undefined,
         ownerUserId: sub?.ownerUserId ?? raw.currentUserId,
         responsibleUserId: responsible,
+        isPrivate,
       },
       sub?.id,
     )
@@ -433,7 +619,7 @@ export function SubscriptionFormModal({ open, onClose, sub, onSaved }: { open: b
         </Field>
         <div className="space-y-3 rounded-lg border border-slate-200 p-3 sm:col-span-2">
           <Toggle checked={isTrial} onChange={setIsTrial} label="This is a free trial" description="We'll remind you before it converts to a paid plan." />
-          {members.length > 1 && (
+          {members.length > 1 && !isPrivate && (
             <Field label="Responsible">
               <Select value={responsible} onChange={(e) => setResponsible(e.target.value)}>
                 {members.map((u) => (
@@ -445,6 +631,7 @@ export function SubscriptionFormModal({ open, onClose, sub, onSaved }: { open: b
             </Field>
           )}
         </div>
+        <PrivateField checked={isPrivate} onChange={setIsPrivate} ownerUserId={sub?.ownerUserId} what="this subscription and its renewals" className="sm:col-span-2" />
         <Field label="Remind me" className="sm:col-span-2">
           <ReminderDaysPicker value={reminders} onChange={setReminders} />
         </Field>
@@ -465,10 +652,20 @@ function RenewForm({ sub, onClose }: { sub: Subscription; onClose: () => void })
   const { today, markRenewed } = useStore()
   const [amount, setAmount] = useState<number | ''>(sub.price)
   const [paidOn, setPaidOn] = useState<ISODate>(sub.nextRenewalDate <= today ? sub.nextRenewalDate : today)
-  const submit = () => {
-    if (amount === '' || amount < 0) return
-    markRenewed(sub.id, { amount, paidOn, method: sub.paymentMethod })
-    onClose()
+  const [receipt, setReceipt] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async () => {
+    if (amount === '' || amount < 0) return setError('Enter the amount charged.')
+    setBusy(true)
+    try {
+      const uploaded = await uploadIfPicked(receipt)
+      markRenewed(sub.id, { amount, paidOn, method: sub.paymentMethod, receipt: uploaded })
+      onClose()
+    } catch (e) {
+      setBusy(false)
+      setError(`Receipt upload failed: ${e instanceof Error ? e.message : 'try again'}. Remove the receipt to save without it.`)
+    }
   }
   return (
     <Modal
@@ -481,7 +678,7 @@ function RenewForm({ sub, onClose }: { sub: Subscription; onClose: () => void })
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit}>Record renewal</Button>
+          <Button onClick={submit} disabled={busy}>{busy ? 'Uploading receipt…' : 'Record renewal'}</Button>
         </>
       }
     >
@@ -492,7 +689,9 @@ function RenewForm({ sub, onClose }: { sub: Subscription; onClose: () => void })
         <Field label="Charged on">
           <Input type="date" value={paidOn} max={today} onChange={(e) => setPaidOn(e.target.value)} />
         </Field>
+        <ReceiptPicker file={receipt} onChange={setReceipt} className="sm:col-span-2" />
       </div>
+      <ErrorText>{error}</ErrorText>
     </Modal>
   )
 }
@@ -528,7 +727,7 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
       open
       onClose={onClose}
       title={`Update ${goal.name}`}
-      description="Life Maintenance only tracks what you set aside — it never moves or invests money."
+      description="LivSync only tracks what you set aside — it never moves or invests money."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -583,12 +782,14 @@ export function CustomReminderModal({ open, onClose }: { open: boolean; onClose:
   const [title, setTitle] = useState('')
   const [date, setDate] = useState<ISODate>(today)
   const [notes, setNotes] = useState('')
+  const [isPrivate, setIsPrivate] = useState(false)
   const [error, setError] = useState('')
   const submit = () => {
     if (!title.trim()) return setError('What should we remind you about?')
-    addCustomReminder({ title: title.trim(), date, notes: notes.trim() || undefined })
+    addCustomReminder({ title: title.trim(), date, notes: notes.trim() || undefined, isPrivate })
     setTitle('')
     setNotes('')
+    setIsPrivate(false)
     onClose()
   }
   return (
@@ -615,27 +816,40 @@ export function CustomReminderModal({ open, onClose }: { open: boolean; onClose:
         <Field label="Notes (optional)">
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
         </Field>
+        <PrivateField checked={isPrivate} onChange={setIsPrivate} what="this reminder" />
       </div>
       <ErrorText>{error}</ErrorText>
     </Modal>
   )
 }
 
+/** New people add themselves from the profile screen, so they choose their own PIN. */
 export function AddMemberModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { raw, addMember } = useStore()
+  const { switchProfile } = useStore()
   return (
-    <Modal open={open} onClose={onClose} title="Add a member" description="They’ll get a profile on this login and see everything in the household.">
-      <MemberForm
-        bare
-        initial={emptyMember(raw.users.length - 1)}
-        symbol={currencyInfo(raw.settings.currency).symbol}
-        saveLabel="Add member"
-        onCancel={onClose}
-        onSave={(d) => {
-          addMember(toInput(d))
-          onClose()
-        }}
-      />
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Add a member"
+      description="Each person creates their own profile and PIN, using this same login."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+          <Button onClick={switchProfile}>Go to profiles</Button>
+        </>
+      }
+    >
+      <ol className="list-decimal space-y-2 pl-5 text-sm text-slate-600">
+        <li>
+          Tap <span className="font-medium text-slate-800">Go to profiles</span> (or <span className="font-medium text-slate-800">Switch profile</span> in the menu), or let them sign in on their own phone with this login.
+        </li>
+        <li>
+          They tap <span className="font-medium text-slate-800">Add member</span>, enter their details and choose a 4-digit PIN.
+        </li>
+        <li>They join the household as a member. Anything they mark private stays visible only to them.</li>
+      </ol>
     </Modal>
   )
 }

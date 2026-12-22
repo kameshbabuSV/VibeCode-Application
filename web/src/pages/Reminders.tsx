@@ -17,7 +17,7 @@ const viewCopy: Record<ReminderView, { empty: string; hint: string }> = {
 }
 
 export function Reminders() {
-  const { data, today, resolveReminder, updateSettings, deleteCustomReminder } = useStore()
+  const { data, today, resolveReminder, updateSettings, deleteCustomReminder, isAdmin } = useStore()
   const [confirm, confirmDialog] = useConfirm()
   const deleteButton = (r: ReminderItem) => {
     if (r.module !== 'reminders') return null
@@ -119,12 +119,12 @@ export function Reminders() {
 
         <div className="space-y-6">
           <Card>
-            <CardHeader title="Notification channels" icon={Mail} />
-            <div className="space-y-4 px-5 py-4">
+            <CardHeader title="Notification channels" icon={Mail} subtitle={isAdmin ? undefined : 'Set by the admin for the household.'} />
+            <fieldset disabled={!isAdmin} className="space-y-4 px-5 py-4 disabled:opacity-60">
               <Toggle checked={data.settings.channels.inApp} onChange={(v) => updateSettings({ channels: { ...data.settings.channels, inApp: v } })} label="In-app" description="Badge and reminder centre." />
               <Toggle checked={data.settings.channels.email} onChange={(v) => updateSettings({ channels: { ...data.settings.channels, email: v } })} label="Email" description={`Sent to ${data.users.find((u) => u.id === data.currentUserId)?.email}`} />
               <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">Browser and mobile push notifications are planned for a later release.</div>
-            </div>
+            </fieldset>
           </Card>
           <Card>
             <CardHeader title="How reminders work" />

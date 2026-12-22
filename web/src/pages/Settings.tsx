@@ -1,16 +1,23 @@
-import { Bell, Check, Database, Download, LayoutDashboard, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
+import { ExportMenu } from '../components/ExportMenu'
+import { downloadFile, exportBills, exportFuelLogs, exportMaintenance, exportPayments, exportSavingsGoals, exportSavingsTransactions, exportSubscriptions, exportUpiTransactions, exportVehicles } from '../lib/export'
+import { Bell, Check, Compass, Database, Download, KeyRound, LayoutDashboard, Palette, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
+import { useAppearance, type TextSize, type Theme } from '../lib/appearance'
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AvatarPicker, type AvatarDraft } from '../components/AvatarPicker'
-import { Button, Card, CardHeader, Field, Input, MoneyInput, PageHeader, ReminderDaysPicker, Select, Toggle } from '../components/ui'
+import { NewPasswordFields, PasswordInput, newPasswordError } from '../components/PasswordFields'
+import { Button, Card, CardHeader, Chips, Field, Input, Modal, MoneyInput, PageHeader, ReminderDaysPicker, Select, Toggle } from '../components/ui'
 import { addDays, formatDate } from '../lib/dates'
 import { money } from '../lib/format'
 import { currencies, currencyInfo, relationships, timezoneForCurrency } from '../lib/locale'
 import { useCurrentUser, useStore } from '../store/AppStore'
+import { useAuth } from '../store/Auth'
+import { roleOf } from '../store/profiles'
 import type { CurrencyCode } from '../types'
 
 /** Edit the current profile. Time zone isn't shown: it follows the chosen currency. */
 function ProfileCard() {
-  const { data, updateProfile } = useStore()
+  const { data, updateProfile, isAdmin } = useStore()
   const user = useCurrentUser()
   const [draft, setDraft] = useState<AvatarDraft>({ name: user.name, avatar: user.avatar, color: user.color })
   const [salary, setSalary] = useState<number | ''>(user.salary ?? '')
@@ -98,10 +105,10 @@ function ProfileCard() {
             )}
             <Field
               label="Currency"
-              hint={tzChanges ? 'Your time zone will change to match this currency.' : 'Reminders use the time zone for this currency.'}
+              hint={!isAdmin ? 'For the whole household. Only the admin can change it.' : tzChanges ? 'Your time zone will change to match this currency.' : 'Reminders use the time zone for this currency.'}
               className="sm:col-span-2"
             >
-              <Select value={currency} onChange={(e) => edit(() => setCurrency(e.target.value as CurrencyCode))}>
+              <Select value={currency} disabled={!isAdmin} onChange={(e) => edit(() => setCurrency(e.target.value as CurrencyCode))}>
                 {currencies.map((c) => (
                   <option key={c.code} value={c.code}>
                     {c.name} ({c.symbol})
@@ -134,22 +141,257 @@ function ProfileCard() {
   )
 }
 
+/** Change password while signed in: current password instead of an email code. */
+function PasswordCard() {
+  const { session } = useAuth()
+  const [open, setOpen] = useState(false)
+  return (
+    <Card>
+      <CardHeader title="Password" icon={KeyRound} subtitle={<>Signed in as {session?.email}</>} />
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <p className="text-sm text-slate-600">The household's shared login password. Only you (the admin) can change it here.</p>
+        <Button variant="secondary" icon={KeyRound} onClick={() => setOpen(true)}>
+          Change password
+        </Button>
+      </div>
+      {open && <ChangePasswordModal onClose={() => setOpen(false)} />}
+    </Card>
+  )
+}
+
+function ChangePasswordModal({ onClose }: { onClose: () => void }) {
+  const { changePassword } = useAuth()
+  const [current, setCurrent] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!current) return setError('Enter your current password.')
+    const invalid = newPasswordError(password, confirm)
+    if (invalid) return setError(invalid)
+    if (password === current) return setError('The new password must be different from the current one.')
+    setBusy(true)
+    const err = await changePassword(current, password)
+    setBusy(false)
+    if (err) return setError(err)
+    setError('')
+    setDone(true)
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Change password"
+      description={done ? undefined : 'Everyone in the household signs in with this password.'}
+      footer={
+        done ? (
+          <Button onClick={onClose}>Done</Button>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" form="change-password" disabled={busy}>
+              {busy ? 'Saving…' : 'Change password'}
+            </Button>
+          </>
+        )
+      }
+    >
+      {done ? (
+        <p className="flex items-center gap-2 text-sm text-emerald-700" role="status">
+          <Check className="size-4" /> Password changed. Let the household know; it's needed next time anyone signs in.
+        </p>
+      ) : (
+        <form id="change-password" onSubmit={(e) => void submit(e)} className="space-y-4" noValidate>
+          <Field label="Current password">
+            <PasswordInput value={current} onChange={setCurrent} autoComplete="current-password" autoFocus />
+          </Field>
+          <NewPasswordFields password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} />
+          {error && (
+            <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+      )}
+    </Modal>
+  )
+}
+
+/** Your own PIN: a button that opens the change form in a popup. */
+/** Theme and text size, for this device only. */
+function AppearanceCard() {
+  const [appearance, setAppearance] = useAppearance()
+  return (
+    <Card>
+      <CardHeader title="Appearance" icon={Palette} subtitle="Just for this device — each phone or computer can have its own." />
+      <div className="space-y-4 px-5 py-4">
+        <Field label="Theme">
+          <Chips<Theme>
+            value={appearance.theme}
+            onChange={(theme) => setAppearance({ ...appearance, theme })}
+            options={[
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+              { value: 'system', label: 'Same as device' },
+            ]}
+          />
+        </Field>
+        <Field label="Text size">
+          <Chips<TextSize>
+            value={appearance.textSize}
+            onChange={(textSize) => setAppearance({ ...appearance, textSize })}
+            options={[
+              { value: 'normal', label: 'Normal' },
+              { value: 'large', label: 'Large' },
+            ]}
+          />
+        </Field>
+      </div>
+    </Card>
+  )
+}
+
+function TourCard() {
+  const navigate = useNavigate()
+  return (
+    <Card>
+      <CardHeader title="Product tour" icon={Compass} subtitle="A one-minute look around the app." />
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <p className="text-sm text-slate-600">New here, or want a refresher?</p>
+        <Button variant="secondary" icon={Compass} onClick={() => navigate('/?tour=1')}>
+          Take the tour
+        </Button>
+      </div>
+    </Card>
+  )
+}
+
+function PinCard() {
+  const [open, setOpen] = useState(false)
+  return (
+    <Card>
+      <CardHeader title="Your PIN" icon={KeyRound} subtitle="Opens your profile. Only you can change it." />
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <p className="text-sm text-slate-600">Forgot it? Use “Switch profile”, pick your profile and tap “Forgot PIN?”.</p>
+        <Button variant="secondary" icon={KeyRound} onClick={() => setOpen(true)}>
+          Change PIN
+        </Button>
+      </div>
+      {open && <ChangePinModal onClose={() => setOpen(false)} />}
+    </Card>
+  )
+}
+
+/** Changes the open profile's own PIN — the admin's included, never anyone else's. */
+function ChangePinModal({ onClose }: { onClose: () => void }) {
+  const { changeMyPin } = useStore()
+  const [current, setCurrent] = useState('')
+  const [pin, setPin] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const digits = (v: string) => v.replace(/\D/g, '').slice(0, 4)
+  const pinProps = { type: 'password', inputMode: 'numeric' as const, maxLength: 4, placeholder: '••••', className: 'tracking-[0.5em]' }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setError('')
+    if (!/^\d{4}$/.test(current)) return setError('Enter your current 4-digit PIN.')
+    if (!/^\d{4}$/.test(pin)) return setError('The new PIN must be 4 digits.')
+    if (pin !== confirm) return setError("The two new PINs don't match.")
+    if (pin === current) return setError('Choose a PIN different from your current one.')
+    setBusy(true)
+    try {
+      await changeMyPin(current, pin)
+      setDone(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't change the PIN.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Change your PIN"
+      description={done ? undefined : 'Enter your current PIN, then choose a new 4-digit PIN.'}
+      footer={
+        done ? (
+          <Button onClick={onClose}>Done</Button>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" form="change-pin" disabled={busy}>
+              {busy ? 'Saving…' : 'Change PIN'}
+            </Button>
+          </>
+        )
+      }
+    >
+      {done ? (
+        <p className="flex items-center gap-2 text-sm text-emerald-700" role="status">
+          <Check className="size-4" /> PIN changed. Use the new one next time you open your profile.
+        </p>
+      ) : (
+        <form id="change-pin" onSubmit={(e) => void submit(e)} className="space-y-4" noValidate>
+          <Field label="Current PIN">
+            <Input {...pinProps} autoComplete="current-password" value={current} onChange={(e) => setCurrent(digits(e.target.value))} autoFocus aria-label="Current PIN" />
+          </Field>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="New PIN">
+              <Input {...pinProps} autoComplete="new-password" value={pin} onChange={(e) => setPin(digits(e.target.value))} aria-label="New PIN" />
+            </Field>
+            <Field label="Confirm new PIN">
+              <Input {...pinProps} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(digits(e.target.value))} aria-label="Confirm new PIN" />
+            </Field>
+          </div>
+          {error && (
+            <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+      )}
+    </Modal>
+  )
+}
+
+/** Members: the login is the admin's to manage. */
+function LoginManagedCard() {
+  const { session } = useAuth()
+  const { raw } = useStore()
+  const admin = raw.users.find((u) => roleOf(u, raw) === 'admin')
+  return (
+    <Card>
+      <CardHeader title="Login" icon={KeyRound} subtitle={<>Everyone signs in with {session?.email}</>} />
+      <p className="px-5 py-4 text-sm text-slate-600">
+        The login email and password are shared by the household and managed by {admin ? `${admin.name} (admin)` : 'the admin'}. Your own PIN is above.
+      </p>
+    </Card>
+  )
+}
+
 export function Settings() {
-  const { data, raw, today, updateSettings, resetDemo } = useStore()
+  const { data, raw, today, updateSettings, resetDemo, isAdmin } = useStore()
+  const { mode: authMode } = useAuth()
   const user = useCurrentUser()
   const s = data.settings
   const [threshold, setThreshold] = useState<number | ''>(s.importantThreshold)
   const [confirmReset, setConfirmReset] = useState(false)
 
-  const exportData = () => {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `life-maintenance-export-${new Date().toISOString().slice(0, 10)}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
+  const exportData = () => downloadFile(`livsync-backup-${today}.json`, JSON.stringify(data, null, 2), 'application/json')
 
   return (
     <>
@@ -158,8 +400,8 @@ export function Settings() {
         <ProfileCard key={user.id} />
 
         <Card>
-          <CardHeader title="Dashboard" icon={LayoutDashboard} subtitle="What gets highlighted when you log in" />
-          <div className="grid grid-cols-1 gap-4 px-5 py-4 sm:grid-cols-2">
+          <CardHeader title="Dashboard" icon={LayoutDashboard} subtitle={isAdmin ? 'What gets highlighted when you log in' : 'Set by the admin for the household.'} />
+          <fieldset disabled={!isAdmin} className="grid grid-cols-1 gap-4 px-5 py-4 disabled:opacity-60 sm:grid-cols-2">
             <Field label="Important bill threshold (X)" hint={`Unpaid bills of ${money(Number(threshold) || 0)} or more are highlighted. Smaller bills still appear in the full list.`} className="sm:col-span-2">
               <MoneyInput
                 value={threshold}
@@ -190,12 +432,12 @@ export function Settings() {
                 ))}
               </Select>
             </Field>
-          </div>
+          </fieldset>
         </Card>
 
         <Card>
-          <CardHeader title="Notifications" icon={Bell} />
-          <div className="space-y-4 px-5 py-4">
+          <CardHeader title="Notifications" icon={Bell} subtitle={isAdmin ? undefined : 'Set by the admin for the household.'} />
+          <fieldset disabled={!isAdmin} className="space-y-4 px-5 py-4 disabled:opacity-60">
             <Field label="Default reminder timing for new items">
               <ReminderDaysPicker value={s.defaultReminderDays} onChange={(v) => updateSettings({ defaultReminderDays: v })} />
             </Field>
@@ -208,29 +450,52 @@ export function Settings() {
                 <option value="weekly">Weekly summary (Mondays)</option>
               </Select>
             </Field>
-          </div>
+          </fieldset>
         </Card>
 
         <Card>
           <CardHeader title="Privacy" icon={ShieldCheck} />
           <div className="space-y-3 px-5 py-4 text-sm text-slate-600">
             <p>
-              <strong className="text-slate-800">One home, one view.</strong> Every profile on this login sees all bills, subscriptions, vehicles and savings goals in the household.
+              <strong className="text-slate-800">Shared by default.</strong> Everyone in the household sees bills, subscriptions, vehicles, savings and UPI payments, with who owns each and who is responsible.
             </p>
-            <p>Only someone who knows the login can see your data. Each item shows who owns it and who is responsible for it.</p>
+            <p>
+              <strong className="text-slate-800">Private when you want.</strong> Tick <em>Private</em> when adding something and only you will see it — not other members, not even the admin.
+            </p>
+            <p>Each person opens their own profile with a 4-digit PIN. The app locks after 5 minutes without use.</p>
             <p>We never ask for bank logins or connect to your accounts.</p>
           </div>
         </Card>
 
+        <AppearanceCard />
+        <TourCard />
+        <PinCard />
+        {authMode === 'supabase' && isAdmin && <PasswordCard />}
+        {authMode === 'supabase' && !isAdmin && <LoginManagedCard />}
+
         <Card className="lg:col-span-2">
           <CardHeader title="Your data" icon={Database} />
           <div className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-slate-600">Download everything you can see as JSON, or reset the demo to its starting state.</p>
+            <p className="text-sm text-slate-600">Download a full backup (JSON) or any list as a spreadsheet (CSV). Each page also has its own Export button.</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" icon={Download} onClick={exportData}>
-                Export data
+                Full backup (JSON)
               </Button>
-              {confirmReset ? (
+              <ExportMenu
+                label="CSV"
+                options={[
+                  { label: 'Bills', run: () => exportBills(data, today) },
+                  { label: 'All payments', run: () => exportPayments(data, today) },
+                  { label: 'Subscriptions', run: () => exportSubscriptions(data, today) },
+                  { label: 'UPI payments', run: () => exportUpiTransactions(data, today) },
+                  { label: 'Vehicles', run: () => exportVehicles(data, today) },
+                  { label: 'Fuel log', run: () => exportFuelLogs(data, today) },
+                  { label: 'Service history', run: () => exportMaintenance(data, today) },
+                  { label: 'Savings goals & SIPs', run: () => exportSavingsGoals(data, today) },
+                  { label: 'Savings contributions', run: () => exportSavingsTransactions(data, today) },
+                ]}
+              />
+              {authMode === 'supabase' ? null : confirmReset ? (
                 <>
                   <Button variant="danger" onClick={() => (resetDemo(), setConfirmReset(false), setThreshold(1000))}>
                     Yes, reset demo data

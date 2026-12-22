@@ -1,9 +1,12 @@
+import { ExportMenu } from '../components/ExportMenu'
+import { exportPayments, exportSubscriptions } from '../lib/export'
+import { PaymentReceipt } from '../components/Receipts'
 import { ArrowLeft, Ban, CalendarClock, History, Lock, Pause, Pencil, Play, Plus, Repeat, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { RenewModal, SubscriptionFormModal } from '../components/forms'
 import { RowMenu } from '../components/RowMenu'
-import { Badge, Button, Card, CardHeader, Chips, ConfirmDialog, DeleteButton, EmptyState, PageHeader, Person, StatCard, Tabs, cx } from '../components/ui'
+import { Badge, Button, Card, CardHeader, Chips, ConfirmDialog, DeleteButton, EmptyState, PageHeader, Person, StatCard, Tabs, cx, PrivateMark } from '../components/ui'
 import { addDays, formatDate, formatDateLong, relativeDay } from '../lib/dates'
 import { cycleLabel, money, paymentMethodLabel, subscriptionCategoryLabel } from '../lib/format'
 import { subscriptionMonthly } from '../lib/selectors'
@@ -41,9 +44,17 @@ export function Subscriptions() {
         title="Subscription Tracker"
         description="Memberships, renewals and trials — and what they really cost each month."
         actions={
-          <Button icon={Plus} onClick={() => setEditing('new')}>
-            Add subscription
-          </Button>
+          <>
+            <ExportMenu
+              options={[
+                { label: 'Subscriptions', hint: `${data.subscriptions.length}`, run: () => exportSubscriptions(data, today) },
+                { label: 'Renewal payments', hint: `${data.payments.filter((p) => p.itemKind === 'subscription').length}`, run: () => exportPayments(data, today, 'subscription') },
+              ]}
+            />
+            <Button icon={Plus} onClick={() => setEditing('new')}>
+              Add subscription
+            </Button>
+          </>
         }
       />
 
@@ -202,6 +213,7 @@ function SubscriptionRow({
             <Link to={`/subscriptions/${sub.id}`} className="font-medium text-slate-900 hover:text-brand-700">
               {sub.name}
             </Link>
+            {sub.isPrivate && <PrivateMark />}
             {sub.trialEndsOn && <Badge tone="orange">Trial</Badge>}
             {sub.status !== 'active' && <Badge tone={sub.status === 'cancelled' ? 'rose' : 'amber'}>{sub.status === 'cancelled' ? 'Cancelled' : 'Paused'}</Badge>}
           </div>
@@ -296,7 +308,10 @@ export function SubscriptionDetail() {
         <div className="flex items-center gap-3">
           <Logo name={sub.name} />
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{sub.name}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+              {sub.name}
+              {sub.isPrivate && <PrivateMark />}
+            </h1>
             <div className="mt-1 flex flex-wrap gap-1.5">
               <Badge>{subscriptionCategoryLabel[sub.category]}</Badge>
               <Badge tone={sub.status === 'active' ? 'emerald' : sub.status === 'paused' ? 'amber' : 'rose'}>{sub.status[0].toUpperCase() + sub.status.slice(1)}</Badge>
@@ -348,7 +363,10 @@ export function SubscriptionDetail() {
                 <li key={p.id} className="flex items-center justify-between px-5 py-3 text-sm">
                   <span className="text-slate-700">{formatDateLong(p.paidOn)}</span>
                   <span className="text-slate-500">{p.method ? paymentMethodLabel[p.method] : ''}</span>
-                  <span className="tabular font-semibold text-slate-900">{money(p.amount)}</span>
+                  <span className="flex items-center gap-4">
+                    <span className="tabular font-semibold text-slate-900">{money(p.amount)}</span>
+                    <PaymentReceipt payment={p} />
+                  </span>
                 </li>
               ))}
             </ul>

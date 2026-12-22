@@ -1,8 +1,10 @@
+import { ExportMenu } from '../components/ExportMenu'
+import { exportFuelLogs, exportMaintenance, exportVehicleDocuments, exportVehicles } from '../lib/export'
 import { Bike, Car, FileCheck2, Fuel, Gauge, Pencil, Plus, RefreshCw, Trash2, Wrench } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { RowMenu } from '../components/RowMenu'
-import { Badge, Button, Card, CardHeader, DeleteButton, EmptyState, PageHeader, Person, StatCard, cx, useConfirm } from '../components/ui'
+import { Badge, Button, Card, CardHeader, DeleteButton, EmptyState, PageHeader, Person, StatCard, cx, useConfirm, PrivateMark } from '../components/ui'
 import { DocumentModal, FuelLogModal, MaintenanceModal, VehicleFormModal } from '../components/vehicleForms'
 import { addDays, formatDate, formatDateLong, relativeDay, sameMonth } from '../lib/dates'
 import { documentTypeLabel, fuelTypeLabel, fuelUnit, maintenanceTypeLabel, money, number } from '../lib/format'
@@ -26,9 +28,21 @@ export function Vehicles() {
   const close = () => setDialog(null)
 
   const addVehicleButton = (
-    <Button icon={Plus} onClick={() => setDialog({ kind: 'vehicle' })}>
-      Add vehicle
-    </Button>
+    <>
+      {data.vehicles.length > 0 && (
+        <ExportMenu
+          options={[
+            { label: 'Vehicles', hint: `${data.vehicles.length}`, run: () => exportVehicles(data, today) },
+            { label: 'Fuel log', hint: `${data.fuelLogs.length}`, run: () => exportFuelLogs(data, today) },
+            { label: 'Service history', hint: `${data.maintenance.length}`, run: () => exportMaintenance(data, today) },
+            { label: 'Documents', hint: `${data.vehicleDocuments.length}`, run: () => exportVehicleDocuments(data, today) },
+          ]}
+        />
+      )}
+      <Button icon={Plus} onClick={() => setDialog({ kind: 'vehicle' })}>
+        Add vehicle
+      </Button>
+    </>
   )
 
   if (!vehicle)
@@ -97,7 +111,10 @@ export function Vehicles() {
                 <Icon className="size-5" />
               </span>
               <span>
-                <span className="block font-medium text-slate-900">{v.name}</span>
+                <span className="block font-medium text-slate-900">
+                  {v.name}
+                  {v.isPrivate && <PrivateMark />}
+                </span>
                 <span className="block text-xs text-slate-500">
                   {[v.makeModel, v.registration].filter(Boolean).join(' · ')}
                 </span>
@@ -215,7 +232,7 @@ export function Vehicles() {
               }
             />
             {fuel.length ? (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-slate-100 text-left text-xs font-medium uppercase tracking-wide text-slate-500">

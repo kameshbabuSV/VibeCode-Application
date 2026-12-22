@@ -4,7 +4,7 @@ import { money, savingsKindLabel } from '../lib/format'
 import { goalSaved } from '../lib/selectors'
 import { useStore } from '../store/AppStore'
 import type { Id, ISODate, SavingsGoal, SavingsGoalKind } from '../types'
-import { ErrorText, useMembers } from './forms'
+import { ErrorText, PrivateField, useMembers } from './forms'
 import { Button, Field, Input, Modal, MoneyInput, Select, Toggle } from './ui'
 
 /** Create or edit a savings goal. Maps to POST/PUT /api/savings-goals. */
@@ -32,6 +32,7 @@ export function GoalFormModal({
   const [targetDate, setTargetDate] = useState<ISODate | ''>(goal?.targetDate ?? '')
   const [initial, setInitial] = useState<number | ''>('')
   const [responsible, setResponsible] = useState<Id>(goal?.responsibleUserId ?? raw.currentUserId)
+  const [isPrivate, setIsPrivate] = useState(!!goal?.isPrivate)
   const [error, setError] = useState('')
 
   const saved = goal ? goalSaved(goal.id, raw.savingsTransactions) : Number(initial) || 0
@@ -54,6 +55,7 @@ export function GoalFormModal({
         targetDate: targetDate || undefined,
         ownerUserId: goal?.ownerUserId ?? raw.currentUserId,
         responsibleUserId: responsible,
+        isPrivate,
         ...(sip ? { autoDebit, folio: folio.trim() || undefined } : { autoDebit: undefined, folio: undefined }),
       },
       goal?.id,
@@ -136,7 +138,8 @@ export function GoalFormModal({
             </div>
           </>
         )}
-        {members.length > 1 && (
+        <PrivateField checked={isPrivate} onChange={setIsPrivate} ownerUserId={goal?.ownerUserId} what={sip ? 'this SIP and its instalments' : 'this goal and its contributions'} className="sm:col-span-2" />
+        {members.length > 1 && !isPrivate && (
           <Field label="Responsible" hint="Who makes the monthly contribution.">
             <Select value={responsible} onChange={(e) => setResponsible(e.target.value)}>
               {members.map((u) => (

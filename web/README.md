@@ -30,3 +30,13 @@ If you are developing a production application, we recommend enabling type-aware
 ```
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+
+## Browser tests (Playwright)
+
+The tests run against the demo sign-in (admin/admin) with no API or Supabase. `.env.e2e` blanks the Supabase values for `vite --mode e2e`, and Playwright starts that server on port 5180 itself.
+
+```sh
+npx playwright install chromium   # once
+npm run test:e2e                  # desktop + phone (Pixel 7) layouts
+npm run screenshots               # every page, light and dark → e2e/screenshots/
+```

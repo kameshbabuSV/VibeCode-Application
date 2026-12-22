@@ -22,7 +22,10 @@ import type {
   SubscriptionStatus,
   Vehicle,
   VehicleDocument,
+  MerchantMapping,
+  UpiTransaction,
 } from '../types'
+import { categorise, extractUpiReference, normaliseMerchant } from '../lib/upi'
 
 export const DATA_VERSION = 9
 
@@ -341,6 +344,13 @@ export function createMockData(today: ISODate): AppData {
   if (today >= month(0, 7)) savingsTransactions.push(t('g_sip_nifty', month(0, 7), 5000, ME))
   if (today >= month(0, 12)) savingsTransactions.push(t('g_sip_elss', month(0, 12), 12500, PARTNER))
 
+  // Loan, card and UPI details for a few bills.
+  for (const b of bills) {
+    if (b.id === 'b_emi') b.loan = { principal: 800000, annualRate: 9, tenureMonths: 60, paidBefore: 14, lender: 'HDFC Bank' }
+    if (b.id === 'b_cc') b.card = { issuer: 'ICICI', last4: '4321', creditLimit: 200000 }
+    if (b.id === 'b_rent') b.payeeUpiId = 'sharma.landlord@okhdfc'
+  }
+
   // ---------- Custom reminders ----------
   const customReminders: CustomReminder[] = [
     { id: 'c1', title: 'Call landlord about lease renewal', date: d(0), ownerUserId: ME },
@@ -378,6 +388,18 @@ export function createMockData(today: ISODate): AppData {
     savingsTransactions,
     customReminders,
     reminderResolutions: {},
+    ...demoUpi(today),
+    budgets: [
+      { id: 'bg_food', category: 'food', monthlyLimit: 6000, createdByUserId: ME, updatedAt: stamp(today) },
+      { id: 'bg_groceries', category: 'groceries', monthlyLimit: 9000, createdByUserId: ME, updatedAt: stamp(today) },
+      { id: 'bg_all', monthlyLimit: 35000, createdByUserId: ME, updatedAt: stamp(today) },
+    ],
+    documents: [
+      { id: 'doc_pp_k', title: 'Passport — Kamesh', kind: 'passport', number: 'Z1234567', holderUserId: ME, expiresOn: d(160), reminderDaysBefore: [180, 30], ownerUserId: ME, createdOn: d(-200) },
+      { id: 'doc_health', title: 'Family health insurance', kind: 'health-insurance', number: 'HLT/2025/88231', expiresOn: d(24), reminderDaysBefore: [30, 7], ownerUserId: ME, createdOn: d(-340), notes: 'Star Health · ₹10L floater' },
+      { id: 'doc_tv', title: 'TV warranty', kind: 'warranty', expiresOn: d(410), reminderDaysBefore: [30], ownerUserId: PARTNER, createdOn: d(-320) },
+      { id: 'doc_lease', title: 'House rental agreement', kind: 'lease', issuedOn: d(-300), expiresOn: d(65), reminderDaysBefore: [60, 30], ownerUserId: ME, createdOn: d(-300) },
+    ],
     settings: {
       importantThreshold: 1000,
       importantWindowDays: 30,
@@ -411,6 +433,11 @@ export function createEmptyData(email: string): AppData {
     savingsTransactions: [],
     customReminders: [],
     reminderResolutions: {},
+    upiTransactions: [],
+    merchantMappings: [],
+    upiImports: [],
+    budgets: [],
+    documents: [],
     settings: {
       importantThreshold: 1000,
       importantWindowDays: 30,
@@ -421,5 +448,53 @@ export function createEmptyData(email: string): AppData {
       timezone: 'Asia/Kolkata',
       currency: 'INR',
     },
+  }
+}
+
+/** Demo UPI payments, categorised by the real categoriser so the demo shows each layer. */
+function demoUpi(today: ISODate): Pick<AppData, 'upiTransactions' | 'merchantMappings' | 'upiImports'> {
+  const stamp = `${today}T09:00:00.000Z`
+  const merchantMappings: MerchantMapping[] = [
+    { id: 'mm_lakshmi', merchantKey: 'SRI LAKSHMI STORES', category: 'groceries', isActive: true, createdByUserId: ME, createdAt: stamp, updatedAt: stamp },
+  ]
+  const rows: [number, string, number, 'debit' | 'credit', string?][] = [
+    [0, 'UPI/DR/635012345601/SWIGGY/ICIC/swiggy@icici/Order', 486, 'debit'],
+    [-1, 'UPI/DR/635012345602/SRI LAKSHMI STORES/YESB/lakshmi@ybl/Payment', 1240, 'debit'],
+    [-2, 'UPI/DR/635012345603/APOLLO PHARMACY/HDFC/apollo@hdfcbank', 712, 'debit', 'confirmed'],
+    [-3, 'UPI/DR/635012345604/INDIAN OIL/SBIN/iocl.fuel@sbi', 2000, 'debit', 'confirmed'],
+    [-4, 'UPI/DR/635012345605/AMAZON PAY/UTIB/amazon@apl', 1899, 'debit'],
+    [-5, 'UPI/DR/635012345606/RAJU TEA STALL/PYTM/raju@paytm', 60, 'debit'],
+    [-6, 'UPI/CR/635012345607/LEKHAA/SBIN/lekhaa@oksbi', 1500, 'credit'],
+    [-8, 'UPI/DR/635012345608/DMART/HDFC/dmart@hdfcbank', 3420, 'debit', 'confirmed'],
+    [-10, 'UPI/DR/635012345609/ZOMATO/ICIC/zomato@icici', 640, 'debit', 'confirmed'],
+    [-12, 'UPI/DR/635012345610/BOOKMYSHOW/HDFC/bms@hdfcbank', 900, 'debit', 'confirmed'],
+    // Paid the (overdue) electricity bill from a UPI app: suggested as a match.
+    [-1, 'UPI/DR/635012345611/BESCOM/SBIN/bescom@sbi/Electricity', 2140, 'debit'],
+  ]
+  const upiTransactions: UpiTransaction[] = rows.map(([offset, raw, amount, direction, status], i) => {
+    const merchantNormalised = normaliseMerchant(raw)
+    const s = categorise({ merchantNormalised, merchantRaw: raw, direction }, merchantMappings)
+    return {
+      id: `ut_demo_${i}`,
+      date: addDays(today, offset),
+      merchantRaw: raw,
+      merchantNormalised,
+      upiReference: extractUpiReference(raw),
+      amount,
+      direction,
+      category: s.category,
+      categorySource: s.source,
+      categoryReason: s.reason,
+      reviewStatus: (status as UpiTransaction['reviewStatus'] | undefined) ?? s.reviewStatus,
+      importBatchId: 'ub_demo',
+      sourceType: 'csv',
+      paidByUserId: i % 3 === 2 ? PARTNER : ME,
+      createdAt: stamp,
+    }
+  })
+  return {
+    upiTransactions,
+    merchantMappings,
+    upiImports: [{ id: 'ub_demo', fileName: 'demo-statement.csv', importedAt: stamp, importedByUserId: ME, rowCount: rows.length }],
   }
 }

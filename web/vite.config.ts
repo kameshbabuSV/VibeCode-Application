@@ -18,10 +18,11 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon-180x180.png'],
       manifest: {
-        name: 'Life Maintenance',
-        short_name: 'Life Maint.',
+        name: 'LivSync',
+        short_name: 'LivSync',
         description: 'Bills, subscriptions, vehicles, savings and reminders for your household.',
         lang: 'en-IN',
+        id: '/',
         start_url: '/',
         scope: '/',
         display: 'standalone',
@@ -40,6 +41,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         // Client-side routes (/bills, /settings…) open the app shell when offline.
         navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/^\/\.well-known\//],
       },
     }),
   ],

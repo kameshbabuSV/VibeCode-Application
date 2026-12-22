@@ -1,9 +1,12 @@
+import { ExportMenu } from '../components/ExportMenu'
+import { exportBills, exportPayments } from '../lib/export'
+import { PaymentReceipt } from '../components/Receipts'
 import { Archive, CalendarCog, CheckCircle2, Pause, Pencil, Play, Plus, Receipt, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BillFormModal, OccurrenceEditModal, PaymentModal } from '../components/forms'
 import { RowMenu } from '../components/RowMenu'
-import { Badge, Button, Card, EmptyState, Input, PageHeader, Person, Select, StatusBadge, Tabs, cx, useConfirm, type ConfirmOptions } from '../components/ui'
+import { Badge, Button, Card, EmptyState, Input, PageHeader, Person, Select, StatusBadge, Tabs, cx, useConfirm, type ConfirmOptions, PrivateMark } from '../components/ui'
 import { addDays, formatDate, formatDateLong, relativeDay, sameMonth } from '../lib/dates'
 import { billCategoryLabel, frequencyLabel, money, paymentMethodLabel } from '../lib/format'
 import { allOccurrenceViews, nextDueFor, type OccurrenceView } from '../lib/selectors'
@@ -76,9 +79,17 @@ export function Bills() {
         title="Bills & Payments"
         description={`This month: ${money(monthPaid)} paid of ${money(monthTotal)} due.`}
         actions={
-          <Button icon={Plus} onClick={() => setEditingBill('new')}>
-            Add bill
-          </Button>
+          <>
+            <ExportMenu
+              options={[
+                { label: 'Bills', hint: `${data.bills.length}`, run: () => exportBills(data, today) },
+                { label: 'Payment history', hint: `${data.payments.filter((p) => p.itemKind === 'bill').length}`, run: () => exportPayments(data, today, 'bill') },
+              ]}
+            />
+            <Button icon={Plus} onClick={() => setEditingBill('new')}>
+              Add bill
+            </Button>
+          </>
         }
       />
 
@@ -169,7 +180,7 @@ export function OccurrenceTable({
   const { today } = useStore()
   if (!rows.length) return <EmptyState icon={CheckCircle2} title={empty} />
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-100 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -249,7 +260,7 @@ function BillTable({
   const currentUserId = data.currentUserId
   if (!rows.length) return <EmptyState icon={Receipt} title="No bills here" />
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-100 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -270,6 +281,7 @@ function BillTable({
                   <Link to={`/bills/${b.id}`} className="font-medium text-slate-900 hover:text-brand-700">
                     {b.name}
                   </Link>
+                  {b.isPrivate && <PrivateMark />}
                   <div className="mt-1 flex flex-wrap gap-1">
                     <Badge>{billCategoryLabel[b.category]}</Badge>
                     {b.status === 'paused' && <Badge tone="amber">Paused</Badge>}
@@ -339,7 +351,7 @@ export function PaymentHistory({ billId }: { billId: string }) {
     .sort((a, b) => b.paidOn.localeCompare(a.paidOn) || b.recordedAt.localeCompare(a.recordedAt))
   if (!rows.length) return <EmptyState icon={Receipt} title="No payments yet" />
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-100 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -348,6 +360,7 @@ export function PaymentHistory({ billId }: { billId: string }) {
             <th className="px-5 py-2.5 text-right">Amount</th>
             <th className="hidden px-5 py-2.5 sm:table-cell">Method</th>
             <th className="px-5 py-2.5">Paid by</th>
+            <th className="px-5 py-2.5 text-right">Receipt</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -367,6 +380,9 @@ export function PaymentHistory({ billId }: { billId: string }) {
                 <td className="hidden px-5 py-3 text-slate-600 sm:table-cell">{p.method ? paymentMethodLabel[p.method] : '—'}</td>
                 <td className="px-5 py-3">
                   <Person userId={p.paidByUserId} />
+                </td>
+                <td className="px-5 py-3 text-right">
+                  <PaymentReceipt payment={p} />
                 </td>
               </tr>
             )

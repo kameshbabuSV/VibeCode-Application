@@ -1,7 +1,11 @@
 import { AlertTriangle, ArrowRight, CalendarRange, Car, CheckCircle2, House, PiggyBank, Plus, Repeat, Star, TrendingUp, User, Wallet, type LucideIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ProductTour } from '../components/ProductTour'
 import { DueRow } from '../components/DueRow'
+import { QuickStart } from '../components/QuickStart'
+import { BudgetAlerts, MoneyFlowCard } from '../components/Budgets'
+import { UpiMatches } from '../components/UpiMatches'
 import { BillFormModal, PaymentModal, RenewModal, SubscriptionFormModal } from '../components/forms'
 import { Avatar, Badge, Button, Card, CardHeader, Chips, EmptyState, PersonName, ProgressBar, StatCard, TextLink, cx } from '../components/ui'
 import { addDays, formatDate, formatFullDate, relativeDay, sameMonth } from '../lib/dates'
@@ -54,14 +58,26 @@ function ScopeSwitch({ value, onChange }: { value: DashboardScope; onChange: (v:
 }
 
 export function Dashboard() {
-  const { data, today, updateSettings } = useStore()
+  const { data, today, dashboardScope, setDashboardScope, markTourSeen } = useStore()
   const user = useCurrentUser()
+  // The tour: the first time this profile opens the dashboard, or on request (Settings → "Take the tour" links to /?tour=1).
+  const [params, setParams] = useSearchParams()
+  // Unseen tours start by themselves, and stop if a sync brings in "seen" from another device.
+  const [asked, setAsked] = useState(() => params.get('tour') === '1')
+  const [closed, setClosed] = useState(false)
+  const touring = asked || (!user.tourSeenAt && !closed)
+  const endTour = () => {
+    setAsked(false)
+    setClosed(true)
+    markTourSeen()
+    if (params.has('tour')) setParams({}, { replace: true })
+  }
   const { settings } = data
   const me = data.currentUserId
   const household = data.household
   const inHousehold = !!household?.members.some((m) => m.userId === me && m.status === 'active')
   // With a single profile everything is "mine", so the switch is hidden.
-  const scope: DashboardScope = inHousehold ? (settings.dashboardScope ?? 'all') : 'all'
+  const scope: DashboardScope = inHousehold ? dashboardScope : 'all'
   const scopeInfo = scopes.find((s) => s.value === scope)!
   const [filter, setFilter] = useState<TimelineFilter>('all')
   const [paying, setPaying] = useState<OccurrenceView | null>(null)
@@ -150,7 +166,7 @@ export function Dashboard() {
               : `${scope === 'mine' ? "You're" : 'All'} caught up. ${upcoming.length} items coming up in the next ${settings.timelineDays} days.`}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2" data-tour="add">
           <Button variant="secondary" icon={Repeat} onClick={() => setAdding('sub')}>
             Subscription
           </Button>
@@ -160,15 +176,18 @@ export function Dashboard() {
         </div>
       </div>
 
+      <QuickStart />
+      <UpiMatches compact className="mb-6" />
+
       {inHousehold && (
         <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-          <ScopeSwitch value={scope} onChange={(v) => updateSettings({ dashboardScope: v })} />
+          <ScopeSwitch value={scope} onChange={setDashboardScope} />
           <p className="text-sm text-slate-500">{scopeInfo.describe(household!.name)}</p>
         </div>
       )}
 
       {/* Financial summary */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4" data-tour="summary">
         <StatCard label={`Due in ${settings.timelineDays} days`} value={money(money30.reduce((s, i) => s + (i.amount ?? 0), 0))} hint={`${money30.length} bills & renewals`} icon={CalendarRange} tone="brand" />
         <StatCard
           label="Overdue"
@@ -199,7 +218,7 @@ export function Dashboard() {
             {othersNames} {othersNames.includes(' and ') ? 'have' : 'has'} {othersOverdue.length} overdue item{othersOverdue.length > 1 ? 's' : ''} (
             {money(othersOverdue.reduce((s, i) => s + (i.amount ?? 0), 0))}) — not counted in your totals.
           </span>
-          <button type="button" onClick={() => updateSettings({ dashboardScope: 'all' })} className="font-medium text-brand-600 hover:text-brand-700">
+          <button type="button" onClick={() => setDashboardScope('all')} className="font-medium text-brand-600 hover:text-brand-700">
             View household
           </button>
         </div>
@@ -238,6 +257,7 @@ export function Dashboard() {
             )}
           </Card>
 
+          <div data-tour="timeline">
           <Card>
             <CardHeader
               title="Coming up"
@@ -269,15 +289,19 @@ export function Dashboard() {
               <EmptyState icon={CalendarRange} title="Nothing due in this window" />
             )}
           </Card>
+          </div>
         </div>
 
         <div className="space-y-6">
+          <BudgetAlerts />
+          <MoneyFlowCard onlyUserId={scope === 'mine' ? me : undefined} />
           <HouseholdWidget items={allItems} />
           <SavingsWidget inScope={recordInScope} />
           <VehicleWidget inScope={recordInScope} />
         </div>
       </div>
 
+      {touring && <ProductTour onClose={endTour} />}
       <PaymentModal view={paying} onClose={() => setPaying(null)} />
       <RenewModal sub={renewing} onClose={() => setRenewing(null)} />
       {adding === 'bill' && <BillFormModal open onClose={() => setAdding(null)} />}
