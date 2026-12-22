@@ -3,7 +3,7 @@
 | Piece | Where | Config in repo |
 |---|---|---|
 | Database, sign-in, receipts | Supabase (already running) | — |
-| API (.NET 9) | Render web service, Docker, Singapore | `api/Dockerfile`, `render.yaml` |
+| API (.NET 9) | Render web service, Docker, Frankfurt | `api/Dockerfile`, `render.yaml` |
 | Web app (PWA) | Render static site | `render.yaml` |
 | Android app | APK from PWABuilder (Trusted Web Activity) | `web/public/.well-known/assetlinks.json` |
 
