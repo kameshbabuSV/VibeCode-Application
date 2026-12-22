@@ -1,4 +1,4 @@
-# Render Blueprint for LivSync: the API (Docker) and the web app (static site).
+# Render Blueprint for KleanAspect: the API (Docker) and the web app (static site).
 # Render → New → Blueprint → pick this repository. Values marked `sync: false` are
 # asked for once in the Render dashboard; secrets never go in this file. See DEPLOY.md.
 services:

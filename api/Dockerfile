@@ -1,4 +1,4 @@
-# LivSync API container. Build from the api folder:  docker build -t livsync-api .
+# KleanAspect API container. Build from the api folder:  docker build -t kleanaspect-api .
 # Settings and secrets come from environment variables on the host (see DEPLOY.md), never from this image.
 
 FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build

@@ -77,7 +77,7 @@ export function Login() {
 }
 
 /** The email/password pair didn't match. One message for both "no such account" and "wrong password"
- *  (so nobody can test which emails use LivSync), with a way forward for each. */
+ *  (so nobody can test which emails use KleanAspect), with a way forward for each. */
 function WrongSignIn({ email }: { email: string }) {
   return (
     <div className="rounded-lg bg-rose-50 px-3 py-3 text-sm text-rose-700" role="alert">
@@ -102,7 +102,7 @@ function WrongSignIn({ email }: { email: string }) {
         >
           <UserPlus className="h-4 w-4 shrink-0 text-rose-600" aria-hidden />
           <span>
-            New to LivSync?
+            New to KleanAspect?
             <span className="block text-xs font-normal text-slate-500">Create an account, or finish signing up</span>
           </span>
         </Link>

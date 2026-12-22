@@ -41,7 +41,7 @@ export function SettleUp() {
         <PageHeader title="Settle up" description="Who owes whom in the household." />
         <Card>
           <EmptyState icon={Users} title="Settle up needs two or more profiles">
-            When one member pays for something another member is responsible for, LivSync keeps track of who owes whom. Add a household member in{' '}
+            When one member pays for something another member is responsible for, KleanAspect keeps track of who owes whom. Add a household member in{' '}
             <Link to="/household" className="font-medium text-brand-600 hover:text-brand-700">
               Household
             </Link>{' '}

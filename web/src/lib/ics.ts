@@ -33,7 +33,7 @@ function fold(line: string) {
 
 export function buildIcs(items: DueItem[], now = new Date()): string {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LivSync//Due dates//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:LivSync']
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//KleanAspect//Due dates//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:KleanAspect']
   for (const i of items) {
     const summary = i.amount ? `${i.title} · ${money(i.amount)}` : i.title
     lines.push(

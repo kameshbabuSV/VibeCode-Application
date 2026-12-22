@@ -224,7 +224,7 @@ export function SettleModal({ from, to, owed, onClose }: { from: Id; to: Id; owe
   const name = (id: Id) => (id === me ? 'You' : (users.find((u) => u.id === id)?.name ?? 'Someone'))
   const upiLink =
     payee?.upiId && isUpiId(payee.upiId) && typeof amount === 'number' && amount > 0
-      ? upiPayLink({ upiId: payee.upiId, payeeName: payee.name, amount, note: 'LivSync settle up', currency: raw.settings.currency })
+      ? upiPayLink({ upiId: payee.upiId, payeeName: payee.name, amount, note: 'KleanAspect settle up', currency: raw.settings.currency })
       : undefined
 
   const submit = () => {

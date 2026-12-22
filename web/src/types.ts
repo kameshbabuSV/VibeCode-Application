@@ -1,4 +1,4 @@
-// Domain types for the LivSync UI.
+// Domain types for the KleanAspect UI.
 // These mirror the conceptual data model in the product plan (section 12) so the
 // mock store can later be replaced by calls to the ASP.NET Core API.
 // Dates are ISO calendar dates ("YYYY-MM-DD"); amounts are rupees.
