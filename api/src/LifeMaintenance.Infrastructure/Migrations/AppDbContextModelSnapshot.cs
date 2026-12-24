@@ -886,6 +886,10 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("id");
 
+                    b.Property<string>("Appearance")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("appearance");
+
                     b.Property<string>("Avatar")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")

@@ -76,6 +76,28 @@ public class Profile : Record
     public bool HideNotificationAmounts { get; set; }
     /// <summary>This person's reminder email. Null: the household default (settings).</summary>
     public EmailDigest? EmailDigest { get; set; }
+    /// <summary>This person's look (light/dark, text size, colour theme), on every device they use. Null: the defaults.</summary>
+    public ProfileAppearance? Appearance { get; set; }
+}
+
+/// <summary>How the app looks for one person. Spelled like the web app; unknown values fall back to the defaults.</summary>
+public class ProfileAppearance
+{
+    static readonly string[] Themes = ["light", "dark", "system"];
+    static readonly string[] TextSizes = ["normal", "large"];
+    static readonly string[] Palettes = ["ocean", "forest", "sunset", "grape", "blossom", "cloud", "mint", "lavender", "sand"];
+
+    public string Theme { get; set; } = "light";
+    public string TextSize { get; set; } = "normal";
+    public string Palette { get; set; } = "ocean";
+
+    /// <summary>Keeps only values the app knows, so nothing odd is stored or sent to other devices.</summary>
+    public static ProfileAppearance? Clean(ProfileAppearance? a) => a is null ? null : new()
+    {
+        Theme = Themes.Contains(a.Theme) ? a.Theme : "light",
+        TextSize = TextSizes.Contains(a.TextSize) ? a.TextSize : "normal",
+        Palette = Palettes.Contains(a.Palette) ? a.Palette : "ocean",
+    };
 }
 
 /// <summary>At most one per login; created when a second profile is added.</summary>

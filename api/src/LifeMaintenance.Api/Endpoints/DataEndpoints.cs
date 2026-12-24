@@ -198,6 +198,7 @@ public static class DataEndpoints
                     sent.PinChangedAt = saved?.PinChangedAt;
                     // Once seen, the tour stays seen (an older device can't bring it back by syncing).
                     sent.TourSeenAt ??= saved?.TourSeenAt;
+                    sent.Appearance = ProfileAppearance.Clean(sent.Appearance);
                 },
             }, log.For<Profile>("users", p => (p.Name, null, null), deleted: "removed"));
 

@@ -9,7 +9,7 @@ export function BrandMark({ className }: { className?: string }) {
 export function Wordmark({ onDark = false, className }: { onDark?: boolean; className?: string }) {
   return (
     <span className={cx('font-bold tracking-tight', onDark ? 'text-white' : 'text-navy-900', className)}>
-      Klean<span className={onDark ? 'text-sky-300' : 'text-brand-600'}>Aspect</span>
+      Klean<span className={onDark ? 'text-brand-300' : 'text-brand-600'}>Aspect</span>
     </span>
   )
 }
