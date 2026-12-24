@@ -1,7 +1,7 @@
 import { AlertTriangle, FileText, FolderLock, Paperclip, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ErrorText, PrivateField, useMembers } from '../components/forms'
+import { ErrorText, NotificationTimeField, PrivateField, useMembers, useNotificationTime } from '../components/forms'
 import { ReceiptPicker, uploadIfPicked } from '../components/Receipts'
 import { RowMenu } from '../components/RowMenu'
 import {
@@ -200,6 +200,7 @@ function DocumentFormModal({ doc, onClose }: { doc?: HouseholdDocument; onClose:
   const [reminders, setReminders] = useState<number[]>(doc?.reminderDaysBefore ?? [30, 7])
   const [notes, setNotes] = useState(doc?.notes ?? '')
   const [isPrivate, setIsPrivate] = useState(!!doc?.isPrivate)
+  const notifyAt = useNotificationTime(doc?.reminderTime)
   const [file, setFile] = useState<File | null>(null)
   const [removeFile, setRemoveFile] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -225,6 +226,7 @@ function DocumentFormModal({ doc, onClose }: { doc?: HouseholdDocument; onClose:
         issuedOn: issuedOn || undefined,
         expiresOn: expiresOn || undefined,
         reminderDaysBefore: expiresOn ? reminders : [],
+        reminderTime: expiresOn ? notifyAt.value : undefined,
         notes: notes.trim() || undefined,
         file: uploaded ?? (removeFile ? undefined : doc?.file),
         ownerUserId: doc?.ownerUserId ?? raw.currentUserId,
@@ -288,9 +290,12 @@ function DocumentFormModal({ doc, onClose }: { doc?: HouseholdDocument; onClose:
           <Input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
         </Field>
         {expiresOn && (
-          <Field label="Remind me" className="sm:col-span-2">
-            <ReminderDaysPicker value={reminders} onChange={setReminders} />
-          </Field>
+          <>
+            <Field label="Remind me" className="sm:col-span-2">
+              <ReminderDaysPicker value={reminders} onChange={setReminders} />
+            </Field>
+            <NotificationTimeField {...notifyAt} what="document" isPrivate={isPrivate} className="sm:col-span-2" />
+          </>
         )}
         <Field label="Notes (optional)" className="sm:col-span-2">
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Agent’s number, where the original is kept…" />

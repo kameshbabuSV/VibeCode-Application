@@ -268,6 +268,47 @@ public class ReminderTests : IClassFixture<ReminderFactory>
     }
 
     [Fact]
+    public async Task Subscriptions_documents_savings_and_custom_reminders_can_have_their_own_time()
+    {
+        var user = Guid.NewGuid();
+        var admin = await _api.Owner(user);
+        await Sync(admin, """
+        { "subscriptions": { "upsert": [ { "id": "s_nf", "name": "Netflix", "category": "entertainment", "price": 649, "billingCycle": "monthly", "nextRenewalDate": "2027-01-05",
+                                           "autoRenew": "yes", "status": "active", "reminderDaysBefore": [1], "priceHistory": [], "reminderTime": "20:00",
+                                           "createdOn": "2026-01-02", "createdByUserId": "u_k", "ownerUserId": "u_k", "responsibleUserId": "u_k" } ] },
+          "documents": { "upsert": [ { "id": "d_pp", "title": "Passport", "kind": "passport", "expiresOn": "2027-01-04", "reminderDaysBefore": [30], "reminderTime": "11:00",
+                                       "ownerUserId": "u_k", "isPrivate": false, "createdOn": "2026-01-02" } ] },
+          "customReminders": { "upsert": [ { "id": "c_pl", "title": "Call the plumber", "date": "2027-01-04", "ownerUserId": "u_k", "isPrivate": false, "reminderTime": "18:00" } ] } }
+        """);
+        var data = await admin.GetStringAsync("/api/data");
+        Assert.Contains("\"reminderTime\":\"20:00\"", data);
+        Assert.Contains("\"reminderTime\":\"18:00\"", data);
+        var phone = await Device(admin);
+
+        _api.Clock.Now = MondayMorning; // 09:05 in India: nothing uses the household time today
+        await Run();
+        Assert.Empty(To(phone));
+
+        _api.Clock.Now = MondayMorning.AddHours(2); // 11:05
+        await Run();
+        Assert.Contains("Passport", Assert.Single(To(phone)).Title);
+
+        _api.Clock.Now = MondayMorning.AddHours(9); // 18:05
+        await Run();
+        Assert.Equal(2, To(phone).Count);
+        Assert.Contains(To(phone), m => m.Title.Contains("Call the plumber"));
+
+        _api.Clock.Now = MondayMorning.AddHours(11); // 20:05
+        await Run();
+        Assert.Equal(3, To(phone).Count);
+        Assert.Contains(To(phone), m => m.Title.StartsWith("Netflix"));
+
+        _api.Clock.Now = MondayMorning.AddHours(12);
+        await Run();
+        Assert.Equal(3, To(phone).Count);
+    }
+
+    [Fact]
     public async Task The_weekly_email_goes_to_the_admin_on_Mondays_and_lists_what_is_due()
     {
         var user = Guid.NewGuid();
