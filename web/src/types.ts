@@ -342,6 +342,8 @@ export interface SavingsGoal extends Ownership {
   frequency?: SipFrequency
   /** First instalment, which sets the weekday (weekly, fortnightly) or the months (quarterly). Missing means createdOn. */
   startDate?: ISODate
+  /** Auto-debit SIPs: instalments up to this date have been recorded automatically (see lib/sip.ts autoInstalments). */
+  recordedThrough?: ISODate
   /** Latest market value the user entered; invested amount is the sum of instalments minus redemptions. */
   currentValue?: number
   valueUpdatedOn?: ISODate
@@ -355,6 +357,8 @@ export interface SavingsTransaction {
   date: ISODate
   byUserId: Id
   note?: string
+  /** "auto": recorded by itself for an auto-debit SIP. "top-up": extra money, not the scheduled instalment. Missing: an instalment entered by hand. */
+  source?: 'auto' | 'top-up'
 }
 
 export interface CustomReminder extends Privacy {

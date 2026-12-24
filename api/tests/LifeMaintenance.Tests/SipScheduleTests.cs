@@ -59,4 +59,12 @@ public class SipScheduleTests
         Assert.True(slots[0].Done);
         Assert.Equal(new DateOnly(2027, 1, 5), slots[1].DueDate);
     }
+
+    [Fact]
+    public void A_top_up_is_not_the_instalment()
+    {
+        var topUp = new SavingsTransaction { Id = "x", GoalId = "g", Type = SavingsTransactionType.Contribution, Amount = 5000, Date = new(2026, 12, 21), Source = SavingsEntrySource.TopUp };
+        var slot = Assert.Single(SipSchedule.Slots(Sip(SipFrequency.Weekly, "2026-12-07"), [topUp], Today));
+        Assert.False(slot.Done);
+    }
 }

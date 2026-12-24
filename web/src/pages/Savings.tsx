@@ -12,7 +12,7 @@ import { money, savingsKindLabel } from '../lib/format'
 import { goalProgress, isSip, sipSummary } from '../lib/selectors'
 import { frequencyOf, monthlyEquivalent as goalMonthly, nextInstalment, scheduleText } from '../lib/sip'
 import { useStore } from '../store/AppStore'
-import type { SavingsGoal, SavingsGoalKind } from '../types'
+import type { SavingsGoal, SavingsGoalKind, SavingsTransaction } from '../types'
 
 const signed = (n: number) => `${n >= 0 ? '+' : '−'}${money(Math.abs(Math.round(n)))}`
 
@@ -37,9 +37,10 @@ export function Savings() {
   const sipTotals = sips.reduce(
     (acc, g) => {
       const x = sipSummary(g, data.savingsTransactions)
-      return { invested: acc.invested + x.invested, value: acc.value + x.value }
+      // Gains only count for SIPs whose current value someone has entered.
+      return { invested: acc.invested + x.invested, value: acc.value + x.value, gain: acc.gain + (x.hasValue ? x.gain : 0), valued: acc.valued + (x.hasValue ? 1 : 0) }
     },
-    { invested: 0, value: 0 },
+    { invested: 0, value: 0, gain: 0, valued: 0 },
   )
   const planned = Math.round(activeAll.reduce((s, g) => s + goalMonthly(g), 0))
   const thisMonth = data.savingsTransactions.filter((t) => t.type === 'contribution' && sameMonth(t.date, today)).reduce((s, t) => s + t.amount, 0)
@@ -98,9 +99,15 @@ export function Savings() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         <StatCard label="Saved towards goals" value={money(totalSaved)} hint={`of ${money(totalTarget)} across ${openGoals.length} goal${openGoals.length === 1 ? '' : 's'}`} icon={PiggyBank} tone="success" />
         <StatCard
-          label="SIP value"
-          value={money(Math.round(sipTotals.value))}
-          hint={sips.length ? `${money(sipTotals.invested)} invested · ${signed(sipTotals.value - sipTotals.invested)}` : 'No SIPs added'}
+          label={sipTotals.valued ? 'SIP value' : 'Invested in SIPs'}
+          value={money(Math.round(sipTotals.valued ? sipTotals.value : sipTotals.invested))}
+          hint={
+            !sips.length
+              ? 'No SIPs added'
+              : sipTotals.valued
+                ? `${money(sipTotals.invested)} invested · ${signed(sipTotals.gain)}${sipTotals.valued < sips.length ? ` on ${sipTotals.valued} of ${sips.length}` : ''}`
+                : `${sips.length} SIP${sips.length === 1 ? '' : 's'} · add current values to see gains`
+          }
           icon={LineChart}
           tone="brand"
         />
@@ -255,8 +262,21 @@ function GoalDetail({
   onStatus: (s: SavingsGoal['status']) => void
   onDelete: () => void
 }) {
-  const { data, today } = useStore()
+  const { data, today, deleteSavingsTransaction } = useStore()
+  const [confirm, confirmDialog] = useConfirm()
   const sip = isSip(goal)
+  const removeEntry = (t: SavingsTransaction) =>
+    confirm({
+      title: 'Remove this entry?',
+      confirmLabel: 'Remove entry',
+      onConfirm: () => deleteSavingsTransaction(t.id),
+      message: (
+        <p>
+          {money(t.amount)} on {formatDateLong(t.date)} comes off the {sip ? 'invested' : 'saved'} total.
+          {t.source === 'auto' ? ' Use this if the debit didn’t go through — it won’t be recorded again.' : ''}
+        </p>
+      ),
+    })
   const p = goalProgress(goal, data.savingsTransactions, today)
   const x = sipSummary(goal, data.savingsTransactions)
   const txs = data.savingsTransactions.filter((t) => t.goalId === goal.id).sort((a, b) => b.date.localeCompare(a.date))
@@ -269,12 +289,20 @@ function GoalDetail({
     : `${savingsKindLabel[goal.kind]} · ${goal.targetDate ? `target ${formatMonth(goal.targetDate)}` : 'no target date'}`
 
   const stats: [string, string, string?][] = sip
-    ? [
-        ['Invested', money(x.invested)],
-        ['Current value', x.hasValue ? money(Math.round(x.value)) : '—'],
-        ['Gain / loss', x.hasValue ? `${signed(x.gain)} (${x.gainPercent.toFixed(1)}%)` : '—', x.hasValue ? (x.gain >= 0 ? 'text-emerald-700' : 'text-rose-600') : undefined],
-        ['Instalments', String(x.instalments)],
-      ]
+    ? x.hasValue
+      ? [
+          ['Invested', money(x.invested)],
+          ['Current value', money(Math.round(x.value))],
+          ['Gain / loss', `${signed(x.gain)} (${x.gainPercent.toFixed(1)}%)`, x.gain >= 0 ? 'text-emerald-700' : 'text-rose-600'],
+          ['Instalments', String(x.instalments)],
+        ]
+      : // No value entered yet: show what's known instead of empty gain figures.
+        [
+          ['Invested', money(x.invested)],
+          ['Instalments', String(x.instalments)],
+          ['Next instalment', goal.status === 'active' ? formatDate(nextDate) : '—'],
+          ['Per month', money(Math.round(goalMonthly(goal)))],
+        ]
     : [
         ['Saved', money(p.saved)],
         ['Remaining', money(p.remaining)],
@@ -289,7 +317,7 @@ function GoalDetail({
         ? 'This SIP is stopped. Past instalments stay in the history.'
         : goal.status === 'paused'
           ? 'Paused — no instalment reminders until you resume.'
-          : `Next instalment ${formatDate(nextDate)} (${relativeDay(nextDate, today)}).${goal.autoDebit ? ' It’s auto-debited — keep the amount in your account.' : ''}`
+          : `Next instalment ${formatDate(nextDate)} (${relativeDay(nextDate, today)}).${goal.autoDebit ? ' It’s auto-debited and recorded automatically — keep the amount in your account.' : ''}`
     if (goal.targetAmount > 0 && goal.status !== 'completed') summary += ` ${Math.round(p.percent)}% of the ${money(goal.targetAmount)} target invested.`
   } else {
     summary =
@@ -368,7 +396,10 @@ function GoalDetail({
                 {t.type === 'contribution' ? <ArrowDownLeft className="size-4" /> : <ArrowUpRight className="size-4" />}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-slate-800">{t.type === 'contribution' ? (sip ? 'Instalment' : 'Contribution') : sip ? 'Redemption' : 'Withdrawal'}</p>
+                <p className="text-slate-800">
+                  {t.source === 'top-up' ? 'Top-up' : t.type === 'contribution' ? (sip ? 'Instalment' : 'Contribution') : sip ? 'Redemption' : 'Withdrawal'}
+                  {t.source === 'auto' && <span className="ml-1.5 text-xs text-slate-500">· auto-debit</span>}
+                </p>
                 <p className="truncate text-xs text-slate-500">
                   {formatDateLong(t.date)}
                   {t.note && ` · ${t.note}`}
@@ -379,12 +410,17 @@ function GoalDetail({
                 {t.type === 'contribution' ? '+' : '−'}
                 {money(t.amount)}
               </span>
+              <RowMenu
+                label={`Actions for the entry on ${formatDateLong(t.date)}`}
+                items={[{ label: 'Remove entry', icon: Trash2, danger: true, onClick: () => removeEntry(t) }]}
+              />
             </li>
           ))}
         </ul>
       ) : (
         <EmptyState icon={PiggyBank} title="No entries yet" />
       )}
+      {confirmDialog}
     </Card>
   )
 }
