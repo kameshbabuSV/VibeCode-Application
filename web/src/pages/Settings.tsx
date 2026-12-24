@@ -14,7 +14,7 @@ import { isUpiId } from '../lib/upiPay'
 import { useCurrentUser, useStore } from '../store/AppStore'
 import { useAuth } from '../store/Auth'
 import { ApiError, apiFetch } from '../lib/api'
-import { disablePush, enablePush, isInstalled, isIos, pushEnabled, pushSupported, sendTestPush } from '../lib/push'
+import { disablePush, enablePush, isInstalled, isIos, pushEnabled, pushHidesAmounts, pushSupported, sendTestPush, setHideAmounts } from '../lib/push'
 import { roleOf } from '../store/profiles'
 import type { CurrencyCode } from '../types'
 
@@ -354,13 +354,14 @@ function DeleteAccountModal({ onClose, onBackup }: { onClose: () => void; onBack
   )
 }
 
-/** How this person hears about what's due: phone notifications on this device, their time, and email. */
+/** How this person hears about what's due: phone notifications on this device (for the household), and email. */
 function RemindersCard() {
   const { raw, updateReminderPrefs } = useStore()
   const { mode, session } = useAuth()
   const user = useCurrentUser()
   const live = mode === 'supabase'
   const [on, setOn] = useState<boolean | null>(null)
+  const [hideAmounts, setHide] = useState(pushHidesAmounts)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const supported = live && pushSupported()
@@ -370,8 +371,8 @@ function RemindersCard() {
   const emailTo = user.email?.trim() || (user.role === 'admin' ? session?.email : undefined)
 
   useEffect(() => {
-    if (supported) void pushEnabled(user.id).then(setOn)
-  }, [supported, user.id])
+    if (supported) void pushEnabled().then(setOn)
+  }, [supported])
 
   const run = async (action: () => Promise<string>) => {
     setBusy(true)
@@ -391,6 +392,9 @@ function RemindersCard() {
       <div className="space-y-4 px-5 py-4">
         <div className="rounded-lg border border-slate-200 px-4 py-3">
           <p className="text-sm font-medium text-slate-800">Phone notifications on this device</p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Everything due for the household, each item once, at {s.reminderTime ?? '09:00'} (or a bill's own time). Private items aren't sent to phones.
+          </p>
           {!live ? (
             <p className="mt-1 text-sm text-slate-500">Available when you sign in with your KleanAspect account (not in demo mode).</p>
           ) : needsInstall ? (
@@ -411,7 +415,7 @@ function RemindersCard() {
                 Send a test
               </Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => {
-                await disablePush(user.id)
+                await disablePush()
                 setOn(false)
                 return 'Notifications turned off for this device.'
               })}>
@@ -421,9 +425,9 @@ function RemindersCard() {
           ) : (
             <div className="mt-2">
               <Button size="sm" icon={BellRing} disabled={busy || on === null} onClick={() => void run(async () => {
-                await enablePush(user.id)
+                await enablePush()
                 setOn(true)
-                return "Done. You'll get reminders here at your reminder time."
+                return "Done. This phone gets the household's reminders."
               })}>
                 Turn on for this device
               </Button>
@@ -435,20 +439,18 @@ function RemindersCard() {
             </p>
           )}
         </div>
-        <Field label="Reminder time" hint={`Every day, in the household's time zone (${s.timezone}).`}>
-          <Input
-            type="time"
-            value={user.reminderTime ?? '09:00'}
-            onChange={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && updateReminderPrefs({ reminderTime: e.target.value })}
-            className="w-36"
+        {supported && on && (
+          <Toggle
+            checked={!hideAmounts}
+            onChange={(v) => void run(async () => {
+              await setHideAmounts(!v)
+              setHide(!v)
+              return v ? 'Amounts will show on this phone.' : 'Amounts are hidden on this phone.'
+            })}
+            label="Show amounts on this phone"
+            description="Notifications appear on the lock screen. Turn off to show only what's due, not how much."
           />
-        </Field>
-        <Toggle
-          checked={!user.hideNotificationAmounts}
-          onChange={(v) => updateReminderPrefs({ hideNotificationAmounts: !v })}
-          label="Show amounts in notifications"
-          description="Notifications appear on the lock screen. Turn off to show only what's due, not how much."
-        />
+        )}
         <Field
           label="Email summary"
           hint={
@@ -466,7 +468,7 @@ function RemindersCard() {
           </Select>
         </Field>
         <p className="text-xs text-slate-500">
-          Everyone in the household hears about shared items, and you're told when one is yours. Private items only reach their owner.
+          Phones get the household's shared items. Your email summary also includes your private items.
         </p>
       </div>
     </Card>
@@ -688,6 +690,14 @@ export function Settings() {
         <Card>
           <CardHeader title="Household reminders" icon={Bell} subtitle={isAdmin ? undefined : 'Set by the admin for the household.'} />
           <fieldset disabled={!isAdmin} className="space-y-4 px-5 py-4 disabled:opacity-60">
+            <Field label="Reminder time" hint={`When phones get the day's reminders, in the household's time zone (${s.timezone}). Bills with their own time keep it.`}>
+              <Input
+                type="time"
+                value={s.reminderTime ?? '09:00'}
+                onChange={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && updateSettings({ reminderTime: e.target.value })}
+                className="w-36"
+              />
+            </Field>
             <Field label="Default reminder timing for new items">
               <ReminderDaysPicker value={s.defaultReminderDays} onChange={(v) => updateSettings({ defaultReminderDays: v })} />
             </Field>

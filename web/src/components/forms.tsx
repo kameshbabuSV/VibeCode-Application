@@ -90,8 +90,8 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
   const [responsible, setResponsible] = useState<Id>(bill?.responsibleUserId ?? raw.currentUserId)
   const [isPrivate, setIsPrivate] = useState(!!bill?.isPrivate)
   const [reminders, setReminders] = useState<number[]>(bill?.reminderDaysBefore ?? raw.settings.defaultReminderDays)
-  // A bill can notify at its own time; otherwise everyone hears at their own reminder time.
-  const myTime = raw.users.find((u) => u.id === raw.currentUserId)?.reminderTime ?? '09:00'
+  // A bill can notify at its own time; otherwise it goes out at the household's reminder time.
+  const myTime = raw.settings.reminderTime ?? '09:00'
   const [time, setTime] = useState(bill?.reminderTime ?? myTime)
   const [priority, setPriority] = useState<Priority>(bill?.priority ?? 'normal')
   const [notes, setNotes] = useState(bill?.notes ?? '')
@@ -131,7 +131,7 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
         recurrence: { frequency, startDate, intervalDays: frequency === 'custom' ? Number(intervalDays) : undefined },
         paymentMethod: method || undefined,
         reminderDaysBefore: reminders,
-        // Unchanged keeps what was there; set to your usual time means "each person's own time".
+        // Unchanged keeps what was there; set to the household time means "follow the household time".
         reminderTime: time === (bill?.reminderTime ?? myTime) ? bill?.reminderTime : time === myTime ? undefined : time,
         priority,
         notes: notes.trim() || undefined,
@@ -306,15 +306,15 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
           label="Notification time"
           hint={
             time === myTime
-              ? 'Your usual time. Everyone gets this bill with their own reminders.'
-              : `Everyone who gets this bill hears about it at ${time}, within 5 minutes.`
+              ? 'The household’s reminder time (Settings → Household reminders).'
+              : `Phones hear about this bill at ${time}, within 5 minutes.`
           }
         >
           <div className="flex items-center gap-2">
             <Input type="time" step={300} value={time} onChange={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && setTime(e.target.value)} />
             {time !== myTime && (
               <Button variant="ghost" size="sm" onClick={() => setTime(myTime)}>
-                Use my usual time
+                Use the household time
               </Button>
             )}
           </div>

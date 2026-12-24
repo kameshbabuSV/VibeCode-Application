@@ -15,7 +15,8 @@ public record EmailMessage(string Subject, string Html, string Text);
 /// The words of reminders. Everyone in the household hears about shared items; the person responsible
 /// is told it's theirs, everyone else who is handling it.
 /// </summary>
-public class ReminderText(HouseholdData data, string profileId, string appUrl)
+/// <param name="profileId">The reader, for emails ("you"); null for phone notifications, which go to the whole household.</param>
+public class ReminderText(HouseholdData data, string? profileId, string appUrl)
 {
     readonly Dictionary<string, string> _names = data.Profiles.ToDictionary(p => p.Id, p => FirstName(p.Name));
     readonly CurrencyCode _currency = data.Settings.Currency;
@@ -53,7 +54,9 @@ public class ReminderText(HouseholdData data, string profileId, string appUrl)
     public string Nudge(OpenBalance b, bool amounts)
     {
         var amount = amounts ? $" {Money(b.Amount)}" : "";
-        return b.From == profileId ? $"You owe {Name(b.To)}{amount}" : $"{Name(b.From)} owes you{amount}";
+        if (b.From == profileId) return $"You owe {Name(b.To)}{amount}";
+        if (b.To == profileId) return $"{Name(b.From)} owes you{amount}";
+        return $"{Name(b.From)} owes {Name(b.To)}{amount}";
     }
 
     /// <summary>One notification for the day: the single item in full, or a short list.</summary>

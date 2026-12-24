@@ -385,6 +385,8 @@ export interface Settings {
   channels: { inApp: boolean; email: boolean }
   emailDigest: 'off' | 'daily' | 'weekly'
   timezone: string
+  /** When phones get the household's daily reminders, "HH:mm" in `timezone` (absent: 09:00). */
+  reminderTime?: string
   currency: CurrencyCode
   dashboardScope?: DashboardScope
 }
