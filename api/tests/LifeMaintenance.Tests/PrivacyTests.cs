@@ -38,7 +38,11 @@ public class PrivacyTests : IClassFixture<ApiFactory>
         { "bills": { "upsert": [ {{Bill("b_k_private", "u_k", true)}}, {{Bill("b_k_shared", "u_k", false)}} ] },
           "occurrences": { "upsert": [ { "id": "o_k", "billId": "b_k_private", "dueDate": "2027-01-05", "amountDue": 100, "estimated": false, "isException": false } ] },
           "payments": { "upsert": [ { "id": "p_k", "itemKind": "bill", "itemId": "b_k_private", "amount": 100, "paidOn": "2026-12-05", "paidByUserId": "u_k", "recordedAt": "2026-12-05T10:00:00Z" } ] },
-          "customReminders": { "upsert": [ { "id": "c_k", "title": "Kamesh's secret", "date": "2027-01-01", "ownerUserId": "u_k", "isPrivate": true } ] } }
+          "customReminders": { "upsert": [ { "id": "c_k", "title": "Kamesh's secret", "date": "2027-01-01", "ownerUserId": "u_k", "isPrivate": true } ] },
+          "incomes": { "upsert": [ { "id": "i_k_private", "source": "Side project", "kind": "freelance", "amount": 20000, "receivedOn": "2026-12-10", "receivedByUserId": "u_k",
+                                     "repeatsMonthly": false, "ownerUserId": "u_k", "isPrivate": true, "createdOn": "2026-12-10" },
+                                   { "id": "i_k_shared", "source": "Flat rent", "kind": "rental", "amount": 18000, "receivedOn": "2026-11-05", "receivedByUserId": "u_k",
+                                     "repeatsMonthly": true, "ownerUserId": "u_k", "isPrivate": false, "createdOn": "2026-11-05" } ] } }
         """);
         await Sync(member, $$"""
         { "bills": { "upsert": [ {{Bill("b_l_private", "u_l", true)}}, {{Bill("b_l_shared", "u_l", false)}} ] },
@@ -68,6 +72,8 @@ public class PrivacyTests : IClassFixture<ApiFactory>
         Assert.Empty(Ids(m, "occurrences"));
         Assert.Empty(Ids(m, "payments"));
         Assert.Empty(Ids(m, "customReminders"));
+        Assert.Equal(["i_k_shared"], Ids(m, "incomes"));
+        Assert.Equal(["i_k_private", "i_k_shared"], Ids(a, "incomes"));
         Assert.Equal(["v_l"], Ids(m, "vehicles"));
         Assert.Equal(["f_l"], Ids(m, "fuelLogs"));
         Assert.Equal(["ut_l"], Ids(m, "upiTransactions"));

@@ -21,6 +21,7 @@ const noun: Record<string, string> = {
   savingsGoals: 'savings goal',
   savingsTransactions: '',
   customReminders: 'reminder',
+  incomes: 'income',
   upiImports: 'UPI statement',
   budgets: 'budget for',
   documents: 'document',

@@ -1,4 +1,5 @@
 using LifeMaintenance.Api.Auth;
+using LifeMaintenance.Core;
 using LifeMaintenance.Core.Entities;
 using LifeMaintenance.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -75,6 +76,8 @@ public class ReminderJob(IServiceScopeFactory scopes, TimeProvider time, IPushSe
         var local = TimeZoneInfo.ConvertTime(now, Zone(settings.Timezone));
         var today = DateOnly.FromDateTime(local.DateTime);
         var clock = TimeOnly.FromDateTime(local.DateTime);
+
+        await RecordAutoDebitsAsync(db, accountId, today, ct);
 
         var profiles = await db.Profiles.AsNoTracking().ToListAsync(ct);
         // One time for the household: phones get the day's reminders then, and emails go then too.
@@ -173,6 +176,45 @@ public class ReminderJob(IServiceScopeFactory scopes, TimeProvider time, IPushSe
             await db.ReminderLogs.Where(l => l.At < cutoff).ExecuteDeleteAsync(ct);
         }
         return (pushes, emails);
+    }
+
+    /// <summary>
+    /// Auto-debit SIPs record their instalments here as well as in the app, so they're kept even when nobody opens it.
+    /// The entries' ids are fixed per date, so the app recording the same day writes the same rows.
+    /// </summary>
+    async Task RecordAutoDebitsAsync(AppDbContext db, Guid accountId, DateOnly today, CancellationToken ct)
+    {
+        try
+        {
+            var goals = await db.SavingsGoals
+                .Where(g => g.Kind == SavingsGoalKind.Sip && g.AutoDebit == true && g.Status == SavingsGoalStatus.Active).ToListAsync(ct);
+            if (goals.Count == 0) return;
+            var goalIds = goals.Select(g => g.Id).ToList();
+            var txs = await db.SavingsTransactions.AsNoTracking().Where(t => goalIds.Contains(t.GoalId)).ToListAsync(ct);
+            var added = 0;
+            foreach (var g in goals)
+            {
+                var dates = SipSchedule.AutoInstalments(g, txs, today);
+                if (dates.Count == 0) continue;
+                foreach (var d in dates)
+                    db.SavingsTransactions.Add(new SavingsTransaction
+                    {
+                        Id = SipSchedule.AutoInstalmentId(g.Id, d), GoalId = g.Id, Type = SavingsTransactionType.Contribution,
+                        Amount = g.PlannedMonthly, Date = d, ByUserId = g.ResponsibleUserId, Source = SavingsEntrySource.Auto,
+                    });
+                g.RecordedThrough = today;
+                added += dates.Count;
+            }
+            if (added == 0) return;
+            await db.SaveChangesAsync(ct);
+            log.LogInformation("Recorded {Count} auto-debit SIP instalments for account {Account}", added, accountId);
+        }
+        catch (DbUpdateException ex)
+        {
+            // The app recorded the same instalments at the same moment: they're there either way.
+            log.LogInformation(ex, "Auto-debit SIPs for account {Account} were recorded elsewhere", accountId);
+            db.ChangeTracker.Clear();
+        }
     }
 
     /// <summary>Daily or weekly (Mondays) email for this person today, or null.</summary>

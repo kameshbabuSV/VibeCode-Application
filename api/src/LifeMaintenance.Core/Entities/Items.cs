@@ -252,6 +252,27 @@ public class SavingsTransaction : Record
     public SavingsEntrySource? Source { get; set; }
 }
 
+/// <summary>Money received besides salaries: a bonus, rent from a tenant, interest, freelance work…</summary>
+public class Income : Record, IPrivatable
+{
+    public string Source { get; set; } = "";
+    public IncomeKind Kind { get; set; }
+    public decimal Amount { get; set; }
+    /// <summary>When it came in; for a monthly income, the first month it counts.</summary>
+    public DateOnly ReceivedOn { get; set; }
+    /// <summary>The profile whose money it is.</summary>
+    public string ReceivedByUserId { get; set; } = "";
+    /// <summary>Comes every month (rent, a retainer) and counts each month from ReceivedOn until EndedOn.</summary>
+    public bool RepeatsMonthly { get; set; }
+    /// <summary>A monthly income stopped: the last month it counts.</summary>
+    public DateOnly? EndedOn { get; set; }
+    public string? Notes { get; set; }
+    public string OwnerUserId { get; set; } = "";
+    public bool IsPrivate { get; set; }
+    string IPrivatable.PrivateTo => OwnerUserId;
+    public DateOnly CreatedOn { get; set; }
+}
+
 public class CustomReminder : Record, IPrivatable
 {
     public string Title { get; set; } = "";

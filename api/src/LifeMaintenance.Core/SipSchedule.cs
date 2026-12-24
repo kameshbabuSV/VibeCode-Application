@@ -80,4 +80,73 @@ public static class SipSchedule
             }
         }
     }
+
+    /// <summary>Every instalment date in [from, to].</summary>
+    public static List<DateOnly> InstalmentDates(SavingsGoal g, DateOnly from, DateOnly to, int limit = 400)
+    {
+        var s = Start(g);
+        var list = new List<DateOnly>();
+        switch (FrequencyOf(g))
+        {
+            case SipFrequency.Daily:
+                for (var d = from < s ? s : from; d <= to && list.Count < limit; d = d.AddDays(1))
+                    if (IsWeekday(d)) list.Add(d);
+                return list;
+            case SipFrequency.Monthly:
+            {
+                var first = from < s ? s : from;
+                for (var m = new DateOnly(first.Year, first.Month, 1); list.Count < limit; m = m.AddMonths(1))
+                {
+                    var d = Recurrence.AddMonths(m, 0, g.ContributionDay);
+                    if (d > to) break;
+                    if (d >= from && d >= s) list.Add(d);
+                }
+                return list;
+            }
+            default:
+                for (var k = 0; k < 5000 && list.Count < limit; k++)
+                {
+                    var d = Nth(g, k);
+                    if (d > to) break;
+                    if (d >= from) list.Add(d);
+                }
+                return list;
+        }
+    }
+
+    /// <summary>The days an instalment due on d covers: its month, its day (daily), or the days nearer to it than to its neighbours.</summary>
+    static (DateOnly From, DateOnly To) WindowOf(SavingsGoal g, DateOnly d)
+    {
+        var f = FrequencyOf(g);
+        if (f == SipFrequency.Monthly)
+        {
+            var m = new DateOnly(d.Year, d.Month, 1);
+            return (m, m.AddMonths(1).AddDays(-1));
+        }
+        if (f == SipFrequency.Daily) return (d, d);
+        var gap = f == SipFrequency.Weekly ? 7 : f == SipFrequency.Fortnightly ? 14 : Days(d, Recurrence.AddMonths(d, 3, d.Day));
+        return (d.AddDays(-(gap / 2)), d.AddDays((int)Math.Ceiling(gap / 2.0) - 1));
+    }
+
+    public static string AutoInstalmentId(string goalId, DateOnly date) => $"t_auto_{goalId}_{date:yyyy-MM-dd}";
+
+    /// <summary>
+    /// Port of autoInstalments (sip.ts): instalments an auto-debit SIP records by itself, from the day after RecordedThrough
+    /// (or today, when it has none) up to today, skipping any entered by hand. Ids are fixed per date, so the app and the
+    /// server recording the same day write the same entries.
+    /// </summary>
+    public static List<DateOnly> AutoInstalments(SavingsGoal g, IEnumerable<SavingsTransaction> txs, DateOnly today)
+    {
+        if (g.Kind != SavingsGoalKind.Sip || g.AutoDebit != true || g.Status != SavingsGoalStatus.Active || g.PlannedMonthly <= 0) return [];
+        var from = g.RecordedThrough is { } r ? r.AddDays(1) : today;
+        if (from > today) return [];
+        var all = txs.ToList();
+        var mine = all.Where(t => t.GoalId == g.Id && t.Type == SavingsTransactionType.Contribution && t.Source != SavingsEntrySource.TopUp).ToList();
+        var ids = all.Select(t => t.Id).ToHashSet();
+        return InstalmentDates(g, from, today).Where(d =>
+        {
+            var (a, b) = WindowOf(g, d);
+            return !mine.Any(t => t.Date >= a && t.Date <= b) && !ids.Contains(AutoInstalmentId(g.Id, d));
+        }).ToList();
+    }
 }

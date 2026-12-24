@@ -22,6 +22,7 @@ import type {
   Bill,
   BillStatus,
   CustomReminder,
+  Income,
   FuelLog,
   MaintenanceRecord,
   SavingsGoal,
@@ -81,6 +82,7 @@ export type OwingKey = string
 
 /** A UPI row ready to save (from an import preview or the manual form). */
 export type DocumentInput = Omit<HouseholdDocument, 'id' | 'createdOn'>
+export type IncomeInput = Omit<Income, 'id' | 'createdOn' | 'ownerUserId'>
 export type UpiTransactionInput = Omit<UpiTransaction, 'id' | 'createdAt' | 'importBatchId'>
 /** An imported row, plus who it was for (when that's someone other than the payer it goes to Settle up). */
 export type UpiImportRow = UpiTransactionInput & { forUserId?: Id }
@@ -193,6 +195,8 @@ interface Store {
   saveBudgets(entries: { category?: UpiCategory; monthlyLimit: number }[]): void
   saveDocument(input: DocumentInput, id?: Id): Id
   deleteDocument(id: Id): void
+  saveIncome(input: IncomeInput, id?: Id): Id
+  deleteIncome(id: Id): void
   /** Settle up: add or edit a "paid on behalf" or a settle-up payment. Editing clears any query on it. */
   saveSettleEntry(input: SettleEntryInput, id?: Id): Id
   deleteSettleEntry(id: Id): void
@@ -1022,6 +1026,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setRaw((s) => ({ ...s, documents: s.documents.filter((d) => d.id !== id) }))
   }, [setRaw, remote])
 
+  // ---- Income
+
+  const saveIncome = useCallback(
+    (input: IncomeInput, id?: Id) => {
+      const incomeId = id ?? newId('inc')
+      setRaw((s) => {
+        const existing = s.incomes.find((i) => i.id === incomeId)
+        let income: Income = existing ? { ...existing, ...input } : { ...input, id: incomeId, ownerUserId: s.currentUserId, createdOn: today }
+        // Only the owner can make an entry private (and then it's theirs alone).
+        if (income.isPrivate && existing && !existing.isPrivate && existing.ownerUserId !== s.currentUserId) income = { ...income, isPrivate: false }
+        return { ...s, incomes: existing ? s.incomes.map((i) => (i.id === incomeId ? income : i)) : [...s.incomes, income] }
+      })
+      return incomeId
+    },
+    [setRaw, today],
+  )
+
+  const deleteIncome = useCallback((id: Id) => setRaw((s) => ({ ...s, incomes: s.incomes.filter((i) => i.id !== id) })), [setRaw])
+
   // ---- Settle up
 
   const saveSettleEntry = useCallback(
@@ -1136,6 +1159,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     saveBudgets,
     saveDocument,
     deleteDocument,
+    saveIncome,
+    deleteIncome,
     saveSettleEntry,
     deleteSettleEntry,
     queryOwing,

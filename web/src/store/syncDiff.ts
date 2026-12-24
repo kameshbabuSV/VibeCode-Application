@@ -16,6 +16,7 @@ export const collections = [
   'savingsGoals',
   'savingsTransactions',
   'customReminders',
+  'incomes',
   'upiTransactions',
   'merchantMappings',
   'upiImports',

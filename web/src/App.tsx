@@ -11,6 +11,7 @@ import { Calendar } from './pages/Calendar'
 import { Activity } from './pages/Activity'
 import { Reminders } from './pages/Reminders'
 import { Savings } from './pages/Savings'
+import { Income } from './pages/Income'
 import { Settings } from './pages/Settings'
 import { SubscriptionDetail, Subscriptions } from './pages/Subscriptions'
 import { Vehicles } from './pages/Vehicles'
@@ -87,6 +88,7 @@ export default function App() {
               <Route path="upi" element={<UpiPayments />} />
               <Route path="vehicles" element={<Vehicles />} />
               <Route path="savings" element={<Savings />} />
+              <Route path="income" element={<Income />} />
               <Route path="documents" element={<Documents />} />
               <Route path="calendar" element={<Calendar />} />
               <Route path="activity" element={<Activity />} />

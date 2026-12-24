@@ -31,6 +31,20 @@ public class SipScheduleTests
         Assert.Equal(new DateOnly(2026, 12, 28), week[1].DueDate);
     }
 
+    [Fact]
+    public void An_auto_debit_SIP_records_what_fell_due_since_it_last_recorded_and_nothing_twice()
+    {
+        var g = Sip(SipFrequency.Daily, "2026-12-01");
+        g.AutoDebit = true;
+        g.RecordedThrough = new(2026, 12, 23);
+        // Thursday, Friday and Monday; the weekend is skipped.
+        Assert.Equal([new(2026, 12, 24), new(2026, 12, 25), new(2026, 12, 28)], SipSchedule.AutoInstalments(g, [], new(2026, 12, 28)));
+        // One entered by hand (or already recorded) isn't added again.
+        Assert.Equal([new(2026, 12, 25), new DateOnly(2026, 12, 28)], SipSchedule.AutoInstalments(g, [Paid("2026-12-24")], new(2026, 12, 28)));
+        g.AutoDebit = false;
+        Assert.Empty(SipSchedule.AutoInstalments(g, [], new(2026, 12, 28)));
+    }
+
     [Theory]
     [InlineData(SipFrequency.Weekly, "2026-12-07", "2026-12-21", "2026-12-18", "2026-12-24")]
     [InlineData(SipFrequency.Fortnightly, "2026-12-07", "2026-12-21", "2026-12-14", "2026-12-27")]

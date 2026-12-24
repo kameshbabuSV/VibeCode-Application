@@ -143,7 +143,7 @@ export function MoneyFlowCard({ onlyUserId }: { onlyUserId?: Id }) {
       <Card>
         <CardHeader title="Money this month" icon={Scale} />
         <EmptyState icon={PiggyBank} title="Where does the salary go?">
-          Add your take-home salary in <Link to="/settings" className="font-medium text-brand-600">Settings</Link> to see income against bills and spending.
+          Add your take-home salary in <Link to="/settings" className="font-medium text-brand-600">Settings</Link>, and other money coming in on the <Link to="/income" className="font-medium text-brand-600">Income</Link> page, to see it against bills and spending.
         </EmptyState>
       </Card>
     )
@@ -161,6 +161,11 @@ export function MoneyFlowCard({ onlyUserId }: { onlyUserId?: Id }) {
         </div>
         <dl className="mt-4 space-y-2 text-sm">
           <Line label="Income" value={money(flow.income)} strong />
+          {flow.otherIncome > 0 && (
+            <p className="-mt-1 text-xs text-slate-500">
+              {money(flow.salaries)} salary + {money(flow.otherIncome)} <Link to="/income" className="font-medium text-brand-600">other income</Link>
+            </p>
+          )}
           <Line dot="bg-brand-500" label="Commitments (bills, subscriptions, savings, vehicles)" value={`− ${money(Math.round(flow.commitments))}`} />
           <Line dot="bg-orange-400" label="Everyday UPI spending so far" value={`− ${money(flow.spending)}`} />
           <div className="border-t border-slate-100 pt-2">

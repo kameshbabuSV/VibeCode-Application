@@ -34,6 +34,7 @@ public class DataSnapshot
     public required List<SavingsGoal> SavingsGoals { get; init; }
     public required List<SavingsTransaction> SavingsTransactions { get; init; }
     public required List<CustomReminder> CustomReminders { get; init; }
+    public required List<Income> Incomes { get; init; }
     public required List<ReminderResolution> ReminderResolutions { get; init; }
     public required List<UpiTransaction> UpiTransactions { get; init; }
     public required List<MerchantMapping> MerchantMappings { get; init; }
@@ -80,6 +81,7 @@ public class ChangeSet
     public RecordChanges<SavingsGoal>? SavingsGoals { get; set; }
     public RecordChanges<SavingsTransaction>? SavingsTransactions { get; set; }
     public RecordChanges<CustomReminder>? CustomReminders { get; set; }
+    public RecordChanges<Income>? Incomes { get; set; }
     public RecordChanges<ReminderResolution>? ReminderResolutions { get; set; }
     public RecordChanges<UpiTransaction>? UpiTransactions { get; set; }
     public RecordChanges<MerchantMapping>? MerchantMappings { get; set; }
@@ -124,6 +126,7 @@ public static class DataEndpoints
                 SavingsGoals = see.Filter(await db.SavingsGoals.AsNoTracking().ToListAsync()),
                 SavingsTransactions = see.Filter(await db.SavingsTransactions.AsNoTracking().ToListAsync()),
                 CustomReminders = see.Filter(await db.CustomReminders.AsNoTracking().ToListAsync()),
+                Incomes = see.Filter(await db.Incomes.AsNoTracking().ToListAsync()),
                 ReminderResolutions = await db.ReminderResolutions.AsNoTracking().ToListAsync(),
                 UpiTransactions = see.Filter(await db.UpiTransactions.AsNoTracking().ToListAsync()),
                 MerchantMappings = await db.MerchantMappings.AsNoTracking().ToListAsync(),
@@ -218,6 +221,7 @@ public static class DataEndpoints
             await Apply(db, db.SavingsTransactions, changes.SavingsTransactions, accountId, see.Rules<SavingsTransaction>(),
                 log.For<SavingsTransaction>("savingsTransactions", t => (n.Item("goal", t.GoalId), t.Type == SavingsTransactionType.Withdrawal ? -t.Amount : t.Amount, n.PrivateToOf("goal", t.GoalId))));
             await Apply(db, db.CustomReminders, changes.CustomReminders, accountId, see.Rules<CustomReminder>(), log.For<CustomReminder>("customReminders", c => (c.Title, null, c.IsPrivate ? c.OwnerUserId : null)));
+            await Apply(db, db.Incomes, changes.Incomes, accountId, see.Rules<Income>(), log.For<Income>("incomes", x => (x.Source, x.Amount, x.IsPrivate ? x.OwnerUserId : null)));
             await Apply(db, db.ReminderResolutions, changes.ReminderResolutions, accountId);
             await Apply(db, db.UpiTransactions, changes.UpiTransactions, accountId, see.Rules<UpiTransaction>());
             await Apply(db, db.MerchantMappings, changes.MerchantMappings, accountId);
@@ -332,6 +336,7 @@ public static class DataEndpoints
         db.RemoveRange(await db.VehicleDocuments.Where(d => vehicleIds.Contains(d.VehicleId)).ToListAsync());
         db.RemoveRange(await db.SavingsTransactions.Where(t => goalIds.Contains(t.GoalId)).ToListAsync());
         db.RemoveRange(await db.CustomReminders.Where(c => c.IsPrivate && profiles.Contains(c.OwnerUserId)).ToListAsync());
+        db.RemoveRange(await db.Incomes.Where(x => x.IsPrivate && profiles.Contains(x.OwnerUserId)).ToListAsync());
         db.RemoveRange(await db.UpiTransactions.Where(u => u.IsPrivate && profiles.Contains(u.PaidByUserId)).ToListAsync());
         db.RemoveRange(await db.Documents.Where(d => d.IsPrivate && profiles.Contains(d.OwnerUserId)).ToListAsync());
         db.RemoveRange(await db.Activity.Where(a => a.PrivateTo != null && profiles.Contains(a.PrivateTo)).ToListAsync());
@@ -340,7 +345,7 @@ public static class DataEndpoints
     static IEnumerable<IRecordChanges> Parts(ChangeSet c) => new IRecordChanges?[]
     {
         c.Users, c.Bills, c.Occurrences, c.Subscriptions, c.Payments, c.Vehicles, c.FuelLogs, c.Maintenance, c.VehicleDocuments,
-        c.SavingsGoals, c.SavingsTransactions, c.CustomReminders, c.ReminderResolutions, c.UpiTransactions, c.MerchantMappings, c.UpiImports,
+        c.SavingsGoals, c.SavingsTransactions, c.CustomReminders, c.Incomes, c.ReminderResolutions, c.UpiTransactions, c.MerchantMappings, c.UpiImports,
         c.Budgets, c.Documents, c.SettleEntries,
     }.OfType<IRecordChanges>();
 
