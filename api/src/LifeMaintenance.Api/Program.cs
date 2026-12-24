@@ -68,6 +68,7 @@ builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
 });
 builder.Services.AddProblemDetails();
+builder.Services.AddRateLimits(builder.Configuration);
 builder.Services.AddOpenApi();
 
 // Allowed web origins: a JSON array in appsettings, or one comma-separated value from the
@@ -99,6 +100,7 @@ using (var scope = app.Services.CreateScope())
     catch (Exception e) { app.Logger.LogWarning(e, "Receipt storage check failed"); }
 }
 
+app.UseForwardedHeaders(); // the visitor's real address behind Render's proxy, for the rate limits
 app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())
 {
@@ -107,6 +109,7 @@ if (app.Environment.IsDevelopment())
 }
 app.UseCors();
 app.UseAuthentication();
+app.UseRateLimiter(); // after sign-in is read, so limits are per user
 app.UseMiddleware<CurrentAccountMiddleware>();
 app.UseAuthorization();
 

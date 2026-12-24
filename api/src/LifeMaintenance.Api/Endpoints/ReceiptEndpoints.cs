@@ -29,7 +29,7 @@ public static class ReceiptEndpoints
             var path = await storage.UploadAsync(me.RequireAccount(), stream, type, ct);
             var name = Path.GetFileName(file.FileName);
             return Results.Ok(new ReceiptDto(path, string.IsNullOrWhiteSpace(name) ? "receipt" : name, type, file.Length));
-        }).DisableAntiforgery(); // bearer-token API, no cookies
+        }).DisableAntiforgery().RequireRateLimiting(RateLimits.Uploads); // bearer-token API, no cookies
 
         // Short-lived link to view or download a receipt.
         api.MapGet("/link", async (string path, ReceiptStorage storage, CurrentAccount me, CancellationToken ct) =>
