@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BillFormModal, OccurrenceEditModal, PaymentModal } from '../components/forms'
 import { RowMenu } from '../components/RowMenu'
+import { ItemMenu } from '../components/ItemMenu'
 import { Badge, Button, Card, EmptyState, Input, PageHeader, Person, PersonName, Select, StatusBadge, Tabs, cx, useConfirm, type ConfirmOptions, PrivateMark } from '../components/ui'
 import { addDays, formatDate, formatDateLong, relativeDay, sameMonth } from '../lib/dates'
 import { billCategoryLabel, frequencyLabel, money, paymentMethodLabel } from '../lib/format'
@@ -208,7 +209,8 @@ export function OccurrenceTable({
               <td className="whitespace-nowrap px-5 py-3">
                 <div className="text-slate-800">{formatDate(v.occurrence.dueDate)}</div>
                 <div className={cx('text-xs', v.status === 'overdue' ? 'text-rose-600' : 'text-slate-500')}>
-                  {v.status === 'paid' ? `Paid ${formatDate(v.lastPaidOn!)}` : relativeDay(v.occurrence.dueDate, today)}
+                  {/* A ₹0 period counts as paid without any payment, so it has no paid date. */}
+                  {v.status === 'paid' ? (v.lastPaidOn ? `Paid ${formatDate(v.lastPaidOn)}` : 'Nothing to pay') : relativeDay(v.occurrence.dueDate, today)}
                   {v.occurrence.isException && ' · changed'}
                 </div>
               </td>
@@ -233,6 +235,7 @@ export function OccurrenceTable({
                       </Button>
                     </>
                   )}
+                  {!hideName && <ItemMenu target={{ kind: 'bill', id: v.bill.id, href: `/bills/${v.bill.id}` }} />}
                 </div>
               </td>
             </tr>

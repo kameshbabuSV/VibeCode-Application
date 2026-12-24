@@ -1,6 +1,7 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { DueRow } from '../components/DueRow'
+import { ItemMenu } from '../components/ItemMenu'
 import { Button, Card, CardHeader, EmptyState, PageHeader, cx, moduleMeta } from '../components/ui'
 import { addDays, addMonths, endOfMonth, formatFullDate, formatMonth, parseISO, startOfMonth } from '../lib/dates'
 import { downloadFile } from '../lib/export'
@@ -139,7 +140,7 @@ export function Calendar() {
             {dayItems.length ? (
               <div className="divide-y divide-slate-100">
                 {dayItems.map((i) => (
-                  <DueRow key={i.id} item={i} showDate={false} />
+                  <DueRow key={i.id} item={i} showDate={false} actions={<ItemMenu item={i} />} />
                 ))}
               </div>
             ) : (

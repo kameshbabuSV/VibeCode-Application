@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { apiAvailable, setProfileToken } from '../lib/api'
 import { todayISO } from '../lib/dates'
 import { ProfileScreens } from '../pages/Profiles'
@@ -66,14 +67,24 @@ export function ProfileGate({ children }: { children: ReactNode }) {
     setOpen(null)
   }, [accountId])
 
+  // The profile open before the picker showed (switching, or locked after 5 minutes).
+  const last = useRef<string | null>(open?.profileId ?? null)
+  useEffect(() => {
+    if (open) last.current = open.profileId
+  }, [open])
+  const navigate = useNavigate()
+
   const opened = useCallback(
-    (o: Opened) => {
+    (o: Opened, created?: boolean) => {
+      // A new profile, or someone else's, starts on the dashboard. The same person coming back after the lock
+      // (or opening from a notification) stays on the page they were on.
+      if (created || (last.current && last.current !== o.profile.id)) navigate('/', { replace: true })
       const saved: SavedProfile = { profileId: o.profile.id, role: o.profile.role, token: o.token, at: Date.now() }
       sessionStorage.setItem(sessionKey(accountId), JSON.stringify(saved))
       setProfileToken(o.token ?? null)
       setOpen(saved)
     },
-    [accountId],
+    [accountId, navigate],
   )
 
   // Lock after LOCK_AFTER_MS without use, or on coming back to the app after that long away.

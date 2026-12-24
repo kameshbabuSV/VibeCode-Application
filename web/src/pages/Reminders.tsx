@@ -2,6 +2,7 @@ import { BellRing, Check, ExternalLink, Mail, Plus, RotateCcw, X } from 'lucide-
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { DueRow } from '../components/DueRow'
+import { ItemMenu } from '../components/ItemMenu'
 import { CustomReminderModal } from '../components/forms'
 import { Badge, Button, Card, CardHeader, DeleteButton, EmptyState, PageHeader, Tabs, Toggle, useConfirm } from '../components/ui'
 import { formatDate } from '../lib/dates'
@@ -97,6 +98,7 @@ export function Reminders() {
                           <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => navigate(r.href)} aria-label="Open source record" title="Open source record" />
                           <Button size="sm" variant="ghost" icon={X} onClick={() => resolveReminder(r.id, 'dismissed')} aria-label="Dismiss" title="Dismiss" />
                           {deleteButton(r)}
+                          <ItemMenu item={r} open={false} />
                           <Button size="sm" variant="secondary" icon={Check} onClick={() => resolveReminder(r.id, 'completed')}>
                             Done
                           </Button>

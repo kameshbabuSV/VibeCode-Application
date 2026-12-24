@@ -19,7 +19,7 @@ type Screen =
   | { kind: 'pin'; profile: ProfileCard }
   | { kind: 'set-pin'; profile: ProfileCard; forgot: boolean }
 
-export function ProfileScreens({ backend, remote, onOpened }: { backend: ProfileBackend; remote: boolean; onOpened: (o: Opened) => void }) {
+export function ProfileScreens({ backend, remote, onOpened }: { backend: ProfileBackend; remote: boolean; onOpened: (o: Opened, created?: boolean) => void }) {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' })
   const [profiles, setProfiles] = useState<ProfileCard[]>([])
 
@@ -65,7 +65,7 @@ export function ProfileScreens({ backend, remote, onOpened }: { backend: Profile
         />
       )}
       {screen.kind === 'create' && (
-        <CreateProfile owner={screen.owner} backend={backend} onBack={screen.owner ? undefined : back} onOpened={onOpened} existing={profiles.length} />
+        <CreateProfile owner={screen.owner} backend={backend} onBack={screen.owner ? undefined : back} onOpened={(o) => onOpened(o, true)} existing={profiles.length} />
       )}
       {screen.kind === 'pin' && (
         <EnterPin

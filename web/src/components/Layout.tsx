@@ -26,6 +26,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { SearchPalette } from './SearchPalette'
+import { PageErrorBoundary } from './PageErrorBoundary'
 import { BrandMark, Wordmark } from './Brand'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
@@ -312,7 +313,9 @@ export function Layout() {
         </header>
 
         <main key={location.pathname} className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          <Outlet />
+          <PageErrorBoundary key={location.pathname}>
+            <Outlet />
+          </PageErrorBoundary>
         </main>
         <SearchPalette open={searching} onClose={() => setSearching(false)} pages={nav} />
       </div>
