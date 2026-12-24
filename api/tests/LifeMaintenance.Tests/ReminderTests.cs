@@ -99,8 +99,8 @@ public class ReminderTests : IClassFixture<ReminderFactory>
         return (await res.Content.ReadFromJsonAsync<ReminderRun>())!;
     }
 
-    static string Bill(string id, string name, string responsible, bool isPrivate = false) => $$"""
-        { "id": "{{id}}", "name": "{{name}}", "category": "utilities", "amountType": "fixed", "amount": 2140,
+    static string Bill(string id, string name, string responsible, bool isPrivate = false, string? time = null) => $$"""
+        { "id": "{{id}}", "name": "{{name}}", "category": "utilities", "amountType": "fixed", "amount": 2140, "reminderTime": {{(time is null ? "null" : $"\"{time}\"")}},
           "recurrence": { "frequency": "monthly", "startDate": "2026-01-05" }, "reminderDaysBefore": [1], "priority": "normal", "status": "active",
           "createdOn": "2026-12-01", "createdByUserId": "u_k", "ownerUserId": "u_k", "responsibleUserId": "{{responsible}}", "isPrivate": {{(isPrivate ? "true" : "false")}} }
         """;
@@ -213,6 +213,34 @@ public class ReminderTests : IClassFixture<ReminderFactory>
         _api.Clock.Now = MondayMorning;
         await Run();
         Assert.Empty(To(phone));
+    }
+
+    [Fact]
+    public async Task A_bill_with_its_own_time_notifies_then_and_the_rest_wait_for_the_usual_time()
+    {
+        var user = Guid.NewGuid();
+        var admin = await _api.Owner(user);
+        await Sync(admin, $$"""
+        { "bills": { "upsert": [ {{Bill("b_rent", "Rent", "u_k", time: "07:00")}}, {{Bill("b_gas", "Gas", "u_k")}} ] },
+          "occurrences": { "upsert": [ {{Occurrence("b_rent")}}, {{Occurrence("b_gas")}} ] } }
+        """);
+        Assert.Contains("\"reminderTime\":\"07:00\"", await admin.GetStringAsync("/api/data"));
+        var phone = await Device(admin);
+
+        _api.Clock.Now = MondayMorning.AddHours(-2); // 07:05 in India
+        await Run();
+        var early = Assert.Single(To(phone));
+        Assert.Equal("Rent ₹2,140 due tomorrow", early.Title);
+        Assert.EndsWith("-0700", early.Tag);
+
+        _api.Clock.Now = MondayMorning; // 09:05: the usual time, for the other bill only
+        await Run();
+        Assert.Equal(2, To(phone).Count);
+        Assert.Contains(To(phone), m => m.Title == "Gas ₹2,140 due tomorrow");
+
+        _api.Clock.Now = MondayMorning.AddMinutes(30);
+        await Run();
+        Assert.Equal(2, To(phone).Count);
     }
 
     [Fact]

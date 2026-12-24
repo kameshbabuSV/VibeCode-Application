@@ -271,6 +271,11 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("integer[]")
                         .HasColumnName("reminder_days_before");
 
+                    b.Property<string>("ReminderTime")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reminder_time");
+
                     b.Property<string>("ResponsibleUserId")
                         .IsRequired()
                         .HasMaxLength(2000)
