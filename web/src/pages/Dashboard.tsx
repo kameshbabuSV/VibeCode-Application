@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ProductTour } from '../components/ProductTour'
 import { DueRow } from '../components/DueRow'
 import { QuickStart } from '../components/QuickStart'
+import { ReminderPrompt } from '../components/ReminderPrompt'
 import { BudgetAlerts, MoneyFlowCard } from '../components/Budgets'
 import { SettleAlert } from '../components/SettleAlert'
 import { UpiMatches } from '../components/UpiMatches'
@@ -178,6 +179,7 @@ export function Dashboard() {
         </div>
       </div>
 
+      <ReminderPrompt wait={touring} />
       <QuickStart />
       <UpiMatches compact className="mb-6" />
 

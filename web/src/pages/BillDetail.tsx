@@ -202,7 +202,7 @@ export function BillDetail() {
                 )}
               </div>
               {bill.reminderDaysBefore.length > 0 && (
-                <p className="text-xs text-slate-500">{bill.reminderTime ? `Notifies everyone at ${bill.reminderTime}.` : 'Notifies each person at their usual reminder time.'}</p>
+                <p className="text-xs text-slate-500">{bill.reminderTime ? `Notifies at ${bill.reminderTime}.` : 'Notifies at the household’s reminder time.'}</p>
               )}
               {bill.notes && <p className="rounded-lg bg-slate-50 p-3 text-slate-700">{bill.notes}</p>}
             </div>

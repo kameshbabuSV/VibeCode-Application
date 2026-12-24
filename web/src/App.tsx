@@ -24,6 +24,7 @@ import { Signup } from './pages/auth/Signup'
 import { DeleteAccountInfo } from './pages/auth/DeleteAccountInfo'
 import type { ReactNode } from 'react'
 import { Compass } from 'lucide-react'
+import { FirstOpenPrompt } from './components/ReminderPrompt'
 
 function NotFound() {
   return (
@@ -56,6 +57,7 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <FirstOpenPrompt />
         <Routes>
           <Route path="login" element={<Login />} />
           <Route path="signup" element={<Signup />} />

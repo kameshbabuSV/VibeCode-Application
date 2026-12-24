@@ -100,6 +100,11 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("important_window_days");
 
+                    b.Property<string>("ReminderTime")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reminder_time");
+
                     b.Property<int>("TimelineDays")
                         .HasColumnType("integer")
                         .HasColumnName("timeline_days");
@@ -907,6 +912,10 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("endpoint");
+
+                    b.Property<bool>("HideAmounts")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hide_amounts");
 
                     b.Property<string>("P256dh")
                         .IsRequired()

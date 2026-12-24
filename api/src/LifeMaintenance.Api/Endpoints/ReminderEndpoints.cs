@@ -10,9 +10,11 @@ using static LifeMaintenance.Api.Endpoints.ProfileEndpoints;
 namespace LifeMaintenance.Api.Endpoints;
 
 /// <summary>A browser's push subscription, as PushSubscription.toJSON() gives it.</summary>
-public record PushDeviceRequest(string Endpoint, PushKeys? Keys);
+public record PushDeviceRequest(string Endpoint, PushKeys? Keys, bool? HideAmounts = null);
 public record PushKeys(string P256dh, string Auth);
 public record PushEndpointRequest(string Endpoint);
+public record PushDeviceSettings(string Endpoint, bool HideAmounts);
+public record PushTestRequest(string? Endpoint);
 
 public static class ReminderEndpoints
 {
@@ -28,18 +30,33 @@ public static class ReminderEndpoints
                 ? Results.Ok(new { publicKey = options.PushPublicKey })
                 : Error(503, "push-unavailable", "Phone notifications aren't set up on the server yet."));
 
-        // This device now gets reminders for the opened profile (a device belongs to one profile at a time).
+        // This phone now gets the household's reminders (a phone belongs to one household at a time).
         api.MapPost("/devices", async (PushDeviceRequest body, AppDbContext db, CurrentAccount current, CancellationToken ct) =>
         {
             current.RequireAccount();
-            if (current.ProfileId is null) return Error(403, "profile-required", "Choose your profile and enter its PIN.");
             if (string.IsNullOrWhiteSpace(body.Endpoint) || !Uri.TryCreate(body.Endpoint, UriKind.Absolute, out var uri) || uri.Scheme != "https"
                 || body.Keys is null || string.IsNullOrEmpty(body.Keys.P256dh) || string.IsNullOrEmpty(body.Keys.Auth))
                 return Error(400, "invalid-device", "That notification subscription isn't valid.");
 
             var existing = await db.PushDevices.IgnoreQueryFilters().FirstOrDefaultAsync(d => d.Endpoint == body.Endpoint, ct);
+            // Re-registering keeps this phone's "show amounts" choice (unless it moves to another household).
+            var hide = body.HideAmounts ?? (existing is not null && existing.AccountId == current.AccountId && existing.HideAmounts);
             if (existing is not null) db.PushDevices.Remove(existing);
-            db.PushDevices.Add(new PushDevice { ProfileId = current.ProfileId, Endpoint = body.Endpoint, P256dh = body.Keys.P256dh, Auth = body.Keys.Auth });
+            db.PushDevices.Add(new PushDevice
+            {
+                ProfileId = current.ProfileId ?? "", Endpoint = body.Endpoint, P256dh = body.Keys.P256dh, Auth = body.Keys.Auth, HideAmounts = hide,
+            });
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        // This phone's own setting: leave amounts out of its notifications.
+        api.MapPost("/devices/settings", async (PushDeviceSettings body, AppDbContext db, CurrentAccount current, CancellationToken ct) =>
+        {
+            current.RequireAccount();
+            var device = await db.PushDevices.FirstOrDefaultAsync(d => d.Endpoint == body.Endpoint, ct);
+            if (device is null) return Error(404, "not-found", "Turn notifications on for this phone first.");
+            device.HideAmounts = body.HideAmounts;
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
@@ -52,13 +69,13 @@ public static class ReminderEndpoints
             return Results.NoContent();
         });
 
-        // "Send a test": proves notifications reach this profile's devices.
-        api.MapPost("/test", async (AppDbContext db, CurrentAccount current, IPushSender push, CancellationToken ct) =>
+        // "Send a test": proves notifications reach this phone (or, without an address, every phone of the household).
+        api.MapPost("/test", async (PushTestRequest? body, AppDbContext db, CurrentAccount current, IPushSender push, CancellationToken ct) =>
         {
             current.RequireAccount();
-            if (current.ProfileId is null) return Error(403, "profile-required", "Choose your profile and enter its PIN.");
             if (!push.Configured) return Error(503, "push-unavailable", "Phone notifications aren't set up on the server yet.");
-            var devices = await db.PushDevices.Where(d => d.ProfileId == current.ProfileId).ToListAsync(ct);
+            var endpoint = body?.Endpoint;
+            var devices = await db.PushDevices.Where(d => endpoint == null || d.Endpoint == endpoint).ToListAsync(ct);
             var sent = 0;
             foreach (var d in devices)
             {

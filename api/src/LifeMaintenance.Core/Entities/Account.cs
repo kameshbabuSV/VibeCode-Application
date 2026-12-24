@@ -104,6 +104,8 @@ public class AccountSettings : IAccountScoped
     public NotificationChannels Channels { get; set; } = new();
     public EmailDigest EmailDigest { get; set; } = EmailDigest.Weekly;
     public string Timezone { get; set; } = "Asia/Kolkata";
+    /// <summary>"HH:mm" in Timezone: when phones get the day's reminders (and emails go). Null: 09:00.</summary>
+    public string? ReminderTime { get; set; }
     public CurrencyCode Currency { get; set; } = CurrencyCode.INR;
     public DashboardScope? DashboardScope { get; set; }
 }

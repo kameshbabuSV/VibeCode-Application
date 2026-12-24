@@ -109,19 +109,19 @@ public class ReminderTests : IClassFixture<ReminderFactory>
         $$"""{ "id": "{{billId}}_2027-01-05", "billId": "{{billId}}", "dueDate": "2027-01-05", "amountDue": 2140, "estimated": false, "isException": false }""";
 
     [Fact]
-    public async Task Everyone_hears_about_a_shared_bill_after_their_reminder_time_once_with_their_own_wording()
+    public async Task Every_phone_of_the_household_gets_each_shared_item_once_and_no_private_ones()
     {
         var user = Guid.NewGuid();
         var admin = await _api.Owner(user);
         var member = await _api.NewProfile(user, "u_l", "Lekhaa", "1111");
         await Sync(admin, $$"""
-        { "bills": { "upsert": [ {{Bill("b_power", "Electricity", "u_l")}}, {{Bill("b_secret", "Gift card", "u_k", isPrivate: true)}} ] },
-          "occurrences": { "upsert": [ {{Occurrence("b_power")}}, {{Occurrence("b_secret")}} ] } }
+        { "bills": { "upsert": [ {{Bill("b_power", "Electricity", "u_l")}}, {{Bill("b_rent", "Rent", "u_k")}}, {{Bill("b_secret", "Gift card", "u_k", isPrivate: true)}} ] },
+          "occurrences": { "upsert": [ {{Occurrence("b_power")}}, {{Occurrence("b_rent")}}, {{Occurrence("b_secret")}} ] } }
         """);
         var kameshPhone = await Device(admin);
         var lekhaaPhone = await Device(member);
 
-        // 08:30 in India: too early for the 09:00 default.
+        // 08:30 in India: too early for the 09:00 household time.
         _api.Clock.Now = MondayMorning.AddMinutes(-35);
         await Run();
         Assert.Empty(To(kameshPhone));
@@ -131,13 +131,12 @@ public class ReminderTests : IClassFixture<ReminderFactory>
         var kamesh = Assert.Single(To(kameshPhone));
         var lekhaa = Assert.Single(To(lekhaaPhone));
 
-        // Kamesh sees both bills (one is his private one); Lekhaa only the shared bill, told it's hers.
+        // Both phones get the same household message: each shared bill once, with who handles it; the private one never.
+        Assert.Equal(kamesh, lekhaa);
         Assert.Equal("2 reminders for today", kamesh.Title);
         Assert.Contains("Electricity ₹2,140 due tomorrow · Lekhaa", kamesh.Body);
-        Assert.Contains("Gift card ₹2,140 due tomorrow · you", kamesh.Body);
-        Assert.Equal("Electricity ₹2,140 due tomorrow", lekhaa.Title);
-        Assert.Equal("You're responsible for this.", lekhaa.Body);
-        Assert.Equal("/bills/b_power", lekhaa.Url);
+        Assert.Contains("Rent ₹2,140 due tomorrow · Kamesh", kamesh.Body);
+        Assert.DoesNotContain("Gift card", kamesh.Body);
 
         // Running again the same day sends nothing new.
         _api.Clock.Now = MondayMorning.AddMinutes(15);
@@ -147,25 +146,50 @@ public class ReminderTests : IClassFixture<ReminderFactory>
     }
 
     [Fact]
-    public async Task People_can_choose_a_later_time_and_hide_amounts()
+    public async Task A_phone_can_register_before_any_profile_is_opened_and_test_only_itself()
+    {
+        var user = Guid.NewGuid();
+        await _api.Owner(user);
+        var signedIn = _api.As(user); // signed in, no profile picked yet
+        var mine = await Device(signedIn);
+        var other = await Device(signedIn);
+
+        var res = await signedIn.PostAsJsonAsync("/api/push/test", new { endpoint = mine });
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Single(To(mine));
+        Assert.Empty(To(other));
+
+        // Someone else's login can't change or test this household's phones.
+        var strangerUser = Guid.NewGuid();
+        await _api.Owner(strangerUser);
+        var stranger = _api.As(strangerUser);
+        var hide = await stranger.PostAsJsonAsync("/api/push/devices/settings", new { endpoint = mine, hideAmounts = true });
+        Assert.Equal(HttpStatusCode.NotFound, hide.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_household_sets_the_time_and_each_phone_can_hide_amounts()
     {
         var user = Guid.NewGuid();
         var admin = await _api.Owner(user);
         await Sync(admin, $$"""
-        { "users": { "upsert": [ { "id": "u_k", "name": "Kamesh", "email": "", "color": "bg-sky-600", "reminderTime": "18:30", "hideNotificationAmounts": true } ] },
+        { "settings": { "timezone": "Asia/Kolkata", "reminderTime": "18:30" },
           "bills": { "upsert": [ {{Bill("b_net", "Internet", "u_k")}} ] }, "occurrences": { "upsert": [ {{Occurrence("b_net")}} ] } }
         """);
-        var phone = await Device(admin);
+        var shown = await Device(admin);
+        var hidden = await Device(admin);
+        var res = await admin.PostAsJsonAsync("/api/push/devices/settings", new { endpoint = hidden, hideAmounts = true });
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
 
         _api.Clock.Now = MondayMorning.AddHours(2);
         await Run();
-        Assert.Empty(To(phone));
+        Assert.Empty(To(shown));
 
         _api.Clock.Now = new DateTimeOffset(2027, 1, 4, 13, 5, 0, TimeSpan.Zero); // 18:35 in India
         await Run();
-        var message = Assert.Single(To(phone));
-        Assert.Equal("Internet due tomorrow", message.Title);
-        Assert.Equal("You're responsible for this.", message.Body);
+        Assert.Equal("Internet ₹2,140 due tomorrow", Assert.Single(To(shown)).Title);
+        Assert.Equal("Internet due tomorrow", Assert.Single(To(hidden)).Title);
+        Assert.Equal("Kamesh is handling this.", Assert.Single(To(hidden)).Body);
     }
 
     [Fact]
