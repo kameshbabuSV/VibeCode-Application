@@ -24,6 +24,7 @@ public enum MaintenanceType { Service, Oil, Tyres, Battery, Brakes, Filters, Rep
 public enum VehicleDocumentType { Insurance, Puc, Registration, Licence, Warranty }
 public enum SavingsGoalStatus { Active, Paused, Completed }
 public enum SavingsGoalKind { Sip, Emergency, Vehicle, House, Vacation, Education, Gadget, Custom }
+public enum SipFrequency { Daily, Weekly, Fortnightly, Monthly, Quarterly }
 public enum SavingsTransactionType { Contribution, Withdrawal }
 public enum ReminderResolutionKind { Completed, Dismissed }
 public enum DashboardScope { Mine, All }

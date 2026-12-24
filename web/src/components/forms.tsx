@@ -3,6 +3,7 @@ import { OnBehalfField } from './settleForms'
 import { defaultOnBehalf } from '../lib/settle'
 import { useState, type ReactNode } from 'react'
 import { formatDateLong } from '../lib/dates'
+import { dateRange, missedInstalments } from '../lib/sip'
 import { billCategoryLabel, frequencyLabel, money, paymentMethodLabel, subscriptionCategoryLabel } from '../lib/format'
 import { goalSaved, type OccurrenceView } from '../lib/selectors'
 import { useStore } from '../store/AppStore'
@@ -767,6 +768,12 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
   const [date, setDate] = useState<ISODate>(today)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
+  // Instalments that fell due since the last one recorded, so a daily or weekly SIP isn't logged one by one.
+  const missed = sip && goal.status === 'active' ? missedInstalments(goal, raw.savingsTransactions, today) : []
+  const recordMissed = () => {
+    for (const d of missed) addSavingsTransaction({ goalId: goal.id, type: 'contribution', amount: goal.plannedMonthly, date: d, byUserId: by })
+    onClose()
+  }
   const submit = () => {
     if (amount === '' || amount <= 0) return setError('Enter an amount.')
     if (type === 'withdrawal' && amount > available)
@@ -789,6 +796,16 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
         </>
       }
     >
+      {missed.length > 1 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2.5 text-sm">
+          <p className="text-slate-700">
+            <span className="font-medium text-slate-900">{missed.length} instalments</span> not recorded yet ({dateRange(missed)}).
+          </p>
+          <Button size="sm" onClick={recordMissed}>
+            Record all · {money(goal.plannedMonthly * missed.length)}
+          </Button>
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Type">
           <Select value={type} onChange={(e) => setType(e.target.value as 'contribution' | 'withdrawal')}>

@@ -319,6 +319,9 @@ export type SavingsGoalStatus = 'active' | 'paused' | 'completed'
 
 export type SavingsGoalKind = 'sip' | 'emergency' | 'vehicle' | 'house' | 'vacation' | 'education' | 'gadget' | 'custom'
 
+/** How often a SIP instalment falls due. Daily means every business day (Mon–Fri). */
+export type SipFrequency = 'daily' | 'weekly' | 'fortnightly' | 'monthly' | 'quarterly'
+
 export interface SavingsGoal extends Ownership {
   id: Id
   name: string
@@ -332,9 +335,13 @@ export interface SavingsGoal extends Ownership {
   status: SavingsGoalStatus
   createdOn: ISODate
   // ---- SIP (systematic investment plan) only. For a SIP, targetAmount may be 0 (no target),
-  // plannedMonthly is the instalment and contributionDay the debit date. Status "completed" means stopped.
+  // plannedMonthly is the instalment (per frequency, not per month) and contributionDay the debit date for monthly SIPs. Status "completed" means stopped.
   autoDebit?: boolean
   folio?: string
+  /** Missing means monthly (goals, and SIPs added before frequencies existed). */
+  frequency?: SipFrequency
+  /** First instalment, which sets the weekday (weekly, fortnightly) or the months (quarterly). Missing means createdOn. */
+  startDate?: ISODate
   /** Latest market value the user entered; invested amount is the sum of instalments minus redemptions. */
   currentValue?: number
   valueUpdatedOn?: ISODate

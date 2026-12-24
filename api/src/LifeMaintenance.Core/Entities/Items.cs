@@ -224,6 +224,10 @@ public class SavingsGoal : OwnedItem
     public DateOnly CreatedOn { get; set; }
     public bool? AutoDebit { get; set; }
     public string? Folio { get; set; }
+    /// <summary>Null means monthly. PlannedMonthly is then the instalment per this frequency (see SipSchedule).</summary>
+    public SipFrequency? Frequency { get; set; }
+    /// <summary>First instalment; null means CreatedOn.</summary>
+    public DateOnly? StartDate { get; set; }
     public decimal? CurrentValue { get; set; }
     public DateOnly? ValueUpdatedOn { get; set; }
 }

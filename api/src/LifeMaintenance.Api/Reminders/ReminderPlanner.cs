@@ -87,21 +87,14 @@ public static class ReminderPlanner
             list.Add(new($"svc:{latest.Id}", "vehicles", $"{v.Name} service", "due", null, next, $"/vehicles?v={v.Id}", v.ResponsibleUserId, Private(v), [7], false));
         }
 
-        var monthStart = new DateOnly(today.Year, today.Month, 1);
         foreach (var g in d.SavingsGoals.Where(g => g.Status == SavingsGoalStatus.Active))
         {
-            var thisMonthDone = false;
-            for (var k = 0; k <= 1; k++)
-            {
-                var start = monthStart.AddMonths(k);
-                var due = Recurrence.AddMonths(start, 0, g.ContributionDay);
-                var done = d.SavingsTransactions.Any(t => t.GoalId == g.Id && t.Type == SavingsTransactionType.Contribution && t.Date.Year == start.Year && t.Date.Month == start.Month);
-                if (k == 0) thisMonthDone = done;
-                else if (!thisMonthDone) continue;
-                var sip = g.Kind == SavingsGoalKind.Sip;
-                list.Add(new($"save:{g.Id}:{Iso(start)}", "savings", sip ? $"{g.Name} SIP" : $"{g.Name} savings", sip && g.AutoDebit == true ? "auto-debits" : "due",
-                    g.PlannedMonthly, due, $"/savings?g={g.Id}", g.ResponsibleUserId, Private(g), [2], done));
-            }
+            var sip = g.Kind == SavingsGoalKind.Sip;
+            var daily = SipSchedule.FrequencyOf(g) == SipFrequency.Daily;
+            var name = sip ? $"{g.Name} SIP" : $"{g.Name} savings";
+            foreach (var slot in SipSchedule.Slots(g, d.SavingsTransactions, today))
+                list.Add(new($"save:{g.Id}:{Iso(slot.Key)}", "savings", daily ? $"{name} (this week)" : name, sip && g.AutoDebit == true ? "auto-debits" : "due",
+                    slot.Amount, slot.DueDate, $"/savings?g={g.Id}", g.ResponsibleUserId, Private(g), daily ? [0] : [2], slot.Done));
         }
 
         foreach (var doc in d.Documents.Where(x => x.ExpiresOn is { } e && e <= horizon))

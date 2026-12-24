@@ -7,9 +7,10 @@ import { ContributionModal } from '../components/forms'
 import { RowMenu } from '../components/RowMenu'
 import { GoalFormModal } from '../components/savingsForms'
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Modal, MoneyInput, PageHeader, Person, ProgressBar, StatCard, cx, useConfirm, PrivateMark } from '../components/ui'
-import { addMonths, formatDate, formatDateLong, formatMonth, relativeDay, sameMonth, startOfMonth } from '../lib/dates'
+import { formatDate, formatDateLong, formatMonth, relativeDay, sameMonth } from '../lib/dates'
 import { money, savingsKindLabel } from '../lib/format'
 import { goalProgress, isSip, sipSummary } from '../lib/selectors'
+import { frequencyOf, monthlyEquivalent as goalMonthly, nextInstalment, scheduleText } from '../lib/sip'
 import { useStore } from '../store/AppStore'
 import type { SavingsGoal, SavingsGoalKind } from '../types'
 
@@ -40,7 +41,7 @@ export function Savings() {
     },
     { invested: 0, value: 0 },
   )
-  const planned = activeAll.reduce((s, g) => s + g.plannedMonthly, 0)
+  const planned = Math.round(activeAll.reduce((s, g) => s + goalMonthly(g), 0))
   const thisMonth = data.savingsTransactions.filter((t) => t.type === 'contribution' && sameMonth(t.date, today)).reduce((s, t) => s + t.amount, 0)
 
   const confirmDelete = (g: SavingsGoal) => {
@@ -219,7 +220,7 @@ function SipCard({ goal: g, selected, onSelect }: { goal: SavingsGoal; selected:
         </span>
       </div>
       <p className="mt-1 text-xs text-slate-500">
-        {money(g.plannedMonthly)} on day {g.contributionDay} · {x.instalments} instalment{x.instalments === 1 ? '' : 's'}
+        {scheduleText(g, money(g.plannedMonthly))} · {x.instalments} instalment{x.instalments === 1 ? '' : 's'}
       </p>
       {g.targetAmount > 0 && (
         <div className="mt-3">
@@ -260,11 +261,11 @@ function GoalDetail({
   const x = sipSummary(goal, data.savingsTransactions)
   const txs = data.savingsTransactions.filter((t) => t.goalId === goal.id).sort((a, b) => b.date.localeCompare(a.date))
   const canDelete = goal.ownerUserId === data.currentUserId
-  const doneThisMonth = txs.some((t) => t.type === 'contribution' && sameMonth(t.date, today))
-  const nextDate = addMonths(startOfMonth(today), doneThisMonth ? 1 : 0, goal.contributionDay)
+  const nextDate = nextInstalment(goal, data.savingsTransactions, today)
+  const perMonth = frequencyOf(goal) !== 'monthly' ? ` · about ${money(Math.round(goalMonthly(goal)))} a month` : ''
 
   const subtitle = sip
-    ? [`SIP · ${money(goal.plannedMonthly)} on day ${goal.contributionDay}`, goal.autoDebit && 'auto-debit', goal.folio && `folio ${goal.folio}`].filter(Boolean).join(' · ')
+    ? [`SIP · ${scheduleText(goal, money(goal.plannedMonthly))}${perMonth}`, goal.autoDebit && 'auto-debit', goal.folio && `folio ${goal.folio}`].filter(Boolean).join(' · ')
     : `${savingsKindLabel[goal.kind]} · ${goal.targetDate ? `target ${formatMonth(goal.targetDate)}` : 'no target date'}`
 
   const stats: [string, string, string?][] = sip

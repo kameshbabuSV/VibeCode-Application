@@ -169,6 +169,31 @@ public class ReminderTests : IClassFixture<ReminderFactory>
     }
 
     [Fact]
+    public async Task Weekly_and_daily_SIPs_remind_on_their_own_schedule()
+    {
+        var user = Guid.NewGuid();
+        var admin = await _api.Owner(user);
+        static string Goal(string id, string name, string frequency, string start) => $$"""
+            { "id": "{{id}}", "name": "{{name}}", "kind": "sip", "targetAmount": 0, "plannedMonthly": 1000, "contributionDay": 5, "status": "active",
+              "createdOn": "2026-11-01", "createdByUserId": "u_k", "ownerUserId": "u_k", "responsibleUserId": "u_k", "isPrivate": false,
+              "autoDebit": true, "frequency": "{{frequency}}", "startDate": "{{start}}" }
+            """;
+        // Weekly on Wednesdays (next one 6 Jan, two days after Monday 4 Jan); daily from 1 Dec (a week of 5 instalments).
+        await Sync(admin, $$"""{ "savingsGoals": { "upsert": [ {{Goal("g_week", "Index", "weekly", "2026-12-30")}}, {{Goal("g_day", "Liquid", "daily", "2026-12-01")}} ] } }""");
+        var data = await admin.GetStringAsync("/api/data");
+        Assert.Contains("\"frequency\":\"weekly\"", data);
+        Assert.Contains("\"startDate\":\"2026-12-30\"", data);
+        var phone = await Device(admin);
+
+        _api.Clock.Now = MondayMorning;
+        await Run();
+        var message = Assert.Single(To(phone));
+        Assert.Equal("2 reminders for today", message.Title);
+        Assert.Contains("Index SIP ₹1,000 auto-debits in 2 days", message.Body);
+        Assert.Contains("Liquid SIP (this week) ₹5,000 auto-debits today", message.Body);
+    }
+
+    [Fact]
     public async Task The_weekly_email_goes_to_the_admin_on_Mondays_and_lists_what_is_due()
     {
         var user = Guid.NewGuid();
