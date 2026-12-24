@@ -68,7 +68,7 @@ public static class ReminderEndpoints
             }
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { sent, devices = devices.Count });
-        });
+        }).RequireRateLimiting(RateLimits.Sensitive);
 
         // Called by the scheduler every 15 minutes. Needs the job key; nothing else can start it.
         app.MapPost("/api/jobs/reminders", async (HttpContext http, ReminderOptions options, ReminderJob job, CancellationToken ct) =>

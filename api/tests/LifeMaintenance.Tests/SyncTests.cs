@@ -26,6 +26,7 @@ public class ApiFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("Reminders:CheckEveryMinutes", "0"); // tests run the job themselves
+        builder.UseSetting("RateLimits:Enabled", "false"); // RateLimitTests turns them on
         builder.ConfigureTestServices(services =>
         {
             services.ConfigureDbContext<AppDbContext>(o => o.UseInMemoryDatabase(_db));

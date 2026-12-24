@@ -162,7 +162,7 @@ public static class ProfileEndpoints
             profile.PinLockedUntil = null;
             await db.SaveChangesAsync();
             return Results.Ok(new ProfileSession(tokens.Issue(accountId, profile.Id), Card(profile)));
-        }).WithSummary("Open a profile with its PIN");
+        }).WithSummary("Open a profile with its PIN").RequireRateLimiting(RateLimits.Pin);
 
         api.MapPost("/{id}/pin", async (string id, PinRequest body, HttpContext http, AppDbContext db, CurrentAccount current, ProfileTokens tokens) =>
         {
@@ -206,7 +206,7 @@ public static class ProfileEndpoints
             if (replacing) profile.PinChangedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
             return Results.Ok(new ProfileSession(tokens.Issue(accountId, profile.Id), Card(profile)));
-        }).WithSummary("Change your own PIN (with the current PIN) or reset it (after re-entering the account password)");
+        }).WithSummary("Change your own PIN (with the current PIN) or reset it (after re-entering the account password)").RequireRateLimiting(RateLimits.Pin);
     }
 
     static string LockedMessage(TimeSpan left)

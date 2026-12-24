@@ -68,7 +68,7 @@ public static class AccountEndpoints
                 log.LogError(e, "Account {Account} was deleted but its uploaded files under {Prefix}/ were not; remove them by hand", accountId, accountId);
             }
             return Results.NoContent();
-        });
+        }).RequireRateLimiting(RateLimits.Sensitive);
     }
 
     /// <summary>Removes the account row and everything that belongs to it.</summary>
