@@ -23,6 +23,8 @@ public class ReminderOptions
     public string AppUrl { get; set; } = "http://localhost:5173";
     /// <summary>The secret the scheduler sends (X-Job-Key) to run the reminder job.</summary>
     public string? JobKey { get; set; }
+    /// <summary>How often the API checks for due reminders by itself (0 turns it off and leaves it to the scheduler endpoint).</summary>
+    public int CheckEveryMinutes { get; set; } = 5;
 }
 
 public enum PushOutcome { Sent, Gone, Failed }

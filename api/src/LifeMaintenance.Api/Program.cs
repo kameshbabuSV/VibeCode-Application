@@ -54,12 +54,13 @@ builder.Services.AddSingleton(builder.Configuration.GetSection("Supabase").Get<S
 builder.Services.AddHttpClient<ReceiptStorage>();
 builder.Services.AddHttpClient<SupabaseAdmin>();
 
-// Reminders: phone notifications (Web Push) and email (Resend), sent by a job the scheduler calls.
+// Reminders: phone notifications (Web Push) and email (Resend), sent by a job the API runs every few minutes.
 builder.Services.AddSingleton(builder.Configuration.GetSection("Reminders").Get<ReminderOptions>() ?? new ReminderOptions());
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IPushSender, WebPushSender>();
 builder.Services.AddHttpClient<IEmailSender, ResendEmailSender>();
 builder.Services.AddSingleton<ReminderJob>();
+builder.Services.AddHostedService<ReminderScheduler>();
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.Converters.Add(new EnumTextJsonConverterFactory());

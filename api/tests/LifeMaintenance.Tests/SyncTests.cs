@@ -25,6 +25,7 @@ public class ApiFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.UseSetting("Reminders:CheckEveryMinutes", "0"); // tests run the job themselves
         builder.ConfigureTestServices(services =>
         {
             services.ConfigureDbContext<AppDbContext>(o => o.UseInMemoryDatabase(_db));

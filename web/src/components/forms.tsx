@@ -307,11 +307,11 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
           hint={
             time === myTime
               ? 'Your usual time. Everyone gets this bill with their own reminders.'
-              : `Everyone who gets this bill hears about it at ${time}, within 15 minutes.`
+              : `Everyone who gets this bill hears about it at ${time}, within 5 minutes.`
           }
         >
           <div className="flex items-center gap-2">
-            <Input type="time" step={900} value={time} onChange={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && setTime(e.target.value)} />
+            <Input type="time" step={300} value={time} onChange={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && setTime(e.target.value)} />
             {time !== myTime && (
               <Button variant="ghost" size="sm" onClick={() => setTime(myTime)}>
                 Use my usual time
