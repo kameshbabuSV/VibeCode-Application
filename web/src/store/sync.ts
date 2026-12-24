@@ -39,6 +39,7 @@ export async function fetchData(): Promise<AppData> {
     savingsGoals: s.savingsGoals,
     savingsTransactions: s.savingsTransactions,
     customReminders: s.customReminders,
+    incomes: s.incomes ?? [],
     reminderResolutions: Object.fromEntries(s.reminderResolutions.map((r) => [r.id, r.resolution])),
     settings: s.settings,
     upiTransactions: s.upiTransactions,

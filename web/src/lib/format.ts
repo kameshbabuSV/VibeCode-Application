@@ -1,4 +1,5 @@
 import type {
+  IncomeKind,
   DocumentKind,
   FuelType,
   SavingsGoalKind,
@@ -88,6 +89,18 @@ export const documentTypeLabel: Record<VehicleDocumentType, string> = {
   registration: 'Registration',
   licence: 'Driving licence',
   warranty: 'Warranty',
+}
+
+export const incomeKindLabel: Record<IncomeKind, string> = {
+  bonus: 'Bonus or incentive',
+  business: 'Business',
+  freelance: 'Freelance or consulting',
+  rental: 'Rent received',
+  interest: 'Interest',
+  dividend: 'Dividends',
+  refund: 'Refund or cashback',
+  gift: 'Gift',
+  other: 'Other',
 }
 
 export const householdDocumentKindLabel: Record<DocumentKind, string> = {

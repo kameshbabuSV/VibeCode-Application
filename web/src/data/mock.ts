@@ -8,6 +8,7 @@ import type {
   BillStatus,
   BillingCycle,
   CustomReminder,
+  Income,
   Frequency,
   FuelLog,
   ISODate,
@@ -361,6 +362,12 @@ export function createMockData(today: ISODate): AppData {
     { id: 'c4', title: 'Submit tax-saving proofs to HR', date: d(-2), ownerUserId: ME },
   ]
 
+  const incomes: Income[] = [
+    { id: 'i_rent', source: 'Rent from the Anna Nagar flat', kind: 'rental', amount: 18000, receivedOn: month(-6, 5), receivedByUserId: ME, repeatsMonthly: true, ownerUserId: ME, createdOn: month(-6, 5) },
+    { id: 'i_logo', source: 'Logo design for a café', kind: 'freelance', amount: 15000, receivedOn: month(0, 1), receivedByUserId: PARTNER, repeatsMonthly: false, ownerUserId: PARTNER, createdOn: month(0, 1) },
+    { id: 'i_fd', source: 'FD interest', kind: 'interest', amount: 4200, receivedOn: month(-1, 15), receivedByUserId: ME, repeatsMonthly: false, ownerUserId: ME, createdOn: month(-1, 15) },
+  ]
+
   return {
     version: DATA_VERSION,
     account: { email: 'kamesh@example.com', configured: true, configuredOn: month(-8, 1) },
@@ -389,6 +396,7 @@ export function createMockData(today: ISODate): AppData {
     savingsGoals,
     savingsTransactions,
     customReminders,
+    incomes,
     reminderResolutions: {},
     ...demoUpi(today),
     budgets: [
@@ -439,6 +447,7 @@ export function createEmptyData(email: string): AppData {
     savingsGoals: [],
     savingsTransactions: [],
     customReminders: [],
+    incomes: [],
     reminderResolutions: {},
     upiTransactions: [],
     merchantMappings: [],

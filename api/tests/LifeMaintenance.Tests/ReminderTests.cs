@@ -309,6 +309,28 @@ public class ReminderTests : IClassFixture<ReminderFactory>
     }
 
     [Fact]
+    public async Task Auto_debit_SIPs_are_recorded_by_the_server_even_when_nobody_opens_the_app()
+    {
+        var user = Guid.NewGuid();
+        var admin = await _api.Owner(user);
+        await Sync(admin, """
+        { "savingsGoals": { "upsert": [ { "id": "g_nifty", "name": "Nifty index", "kind": "sip", "targetAmount": 0, "plannedMonthly": 500, "contributionDay": 1,
+                                          "status": "active", "createdOn": "2026-12-01", "autoDebit": true, "frequency": "daily", "startDate": "2026-12-01", "recordedThrough": "2026-12-23",
+                                          "createdByUserId": "u_k", "ownerUserId": "u_k", "responsibleUserId": "u_k", "isPrivate": false } ] } }
+        """);
+
+        _api.Clock.Now = new DateTimeOffset(2026, 12, 28, 4, 0, 0, TimeSpan.Zero); // Monday morning in India
+        await Run();
+        await Run(); // a second run adds nothing
+        var data = System.Text.Json.Nodes.JsonNode.Parse(await admin.GetStringAsync("/api/data"))!;
+        var auto = data["savingsTransactions"]!.AsArray().Select(t => t!["id"]!.GetValue<string>()).Order().ToList();
+        // Thursday, Friday and Monday; the weekend is skipped.
+        Assert.Equal(["t_auto_g_nifty_2026-12-24", "t_auto_g_nifty_2026-12-25", "t_auto_g_nifty_2026-12-28"], auto);
+        Assert.Equal("2026-12-28", data["savingsGoals"]![0]!["recordedThrough"]!.GetValue<string>());
+        Assert.Equal("auto", data["savingsTransactions"]![0]!["source"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task The_weekly_email_goes_to_the_admin_on_Mondays_and_lists_what_is_due()
     {
         var user = Guid.NewGuid();

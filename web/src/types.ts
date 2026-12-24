@@ -367,6 +367,28 @@ export interface SavingsTransaction {
   source?: 'auto' | 'top-up'
 }
 
+/** Money coming in besides each person's salary (salaries are set on the profile). */
+export type IncomeKind = 'bonus' | 'business' | 'freelance' | 'rental' | 'interest' | 'dividend' | 'refund' | 'gift' | 'other'
+
+/** Money received besides salaries: a bonus, rent from a tenant, interest, freelance work… */
+export interface Income extends Privacy {
+  id: Id
+  source: string
+  kind: IncomeKind
+  amount: number
+  /** When it came in; for a monthly income, the first month it counts. */
+  receivedOn: ISODate
+  /** Whose money it is. */
+  receivedByUserId: Id
+  /** Comes every month (rent, a retainer): counts each month from receivedOn until endedOn. */
+  repeatsMonthly: boolean
+  /** A monthly income that stopped: the last month it counts. */
+  endedOn?: ISODate
+  notes?: string
+  ownerUserId: Id
+  createdOn: ISODate
+}
+
 export interface CustomReminder extends Privacy {
   /** Its own notification time, "HH:mm" (absent: the household's reminder time). */
   reminderTime?: string
@@ -527,6 +549,7 @@ export interface AppData {
   savingsGoals: SavingsGoal[]
   savingsTransactions: SavingsTransaction[]
   customReminders: CustomReminder[]
+  incomes: Income[]
   /** Completed / dismissed state for derived reminders, keyed by reminder id. */
   reminderResolutions: Record<Id, ReminderResolution>
   settings: Settings

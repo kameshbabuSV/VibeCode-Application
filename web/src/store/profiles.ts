@@ -40,6 +40,7 @@ function withNewCollections(parsed: AppData): AppData {
     budgets: parsed.budgets ?? [],
     documents: parsed.documents ?? [],
     settleEntries: parsed.settleEntries ?? [],
+    incomes: parsed.incomes ?? [],
   }
 }
 
@@ -69,7 +70,8 @@ export function visibleTo(d: AppData, me: Id): AppData {
   const reminders = d.customReminders.some((c) => hidden(c, c.ownerUserId))
   const upi = d.upiTransactions.some((t) => hidden(t, t.paidByUserId))
   const docs = d.documents.some((x) => hidden(x, x.ownerUserId))
-  if (!bills.size && !subs.size && !vehicles.size && !goals.size && !reminders && !upi && !docs) return d
+  const incomes = d.incomes.some((x) => hidden(x, x.ownerUserId))
+  if (!bills.size && !subs.size && !vehicles.size && !goals.size && !reminders && !upi && !docs && !incomes) return d
   return {
     ...d,
     bills: d.bills.filter((b) => !bills.has(b.id)),
@@ -85,6 +87,7 @@ export function visibleTo(d: AppData, me: Id): AppData {
     customReminders: d.customReminders.filter((c) => !hidden(c, c.ownerUserId)),
     upiTransactions: d.upiTransactions.filter((t) => !hidden(t, t.paidByUserId)),
     documents: d.documents.filter((x) => !hidden(x, x.ownerUserId)),
+    incomes: d.incomes.filter((x) => !hidden(x, x.ownerUserId)),
   }
 }
 

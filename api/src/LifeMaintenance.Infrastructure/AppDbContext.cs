@@ -40,6 +40,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
     public DbSet<SavingsGoal> SavingsGoals => Set<SavingsGoal>();
     public DbSet<SavingsTransaction> SavingsTransactions => Set<SavingsTransaction>();
     public DbSet<CustomReminder> CustomReminders => Set<CustomReminder>();
+    public DbSet<Income> Incomes => Set<Income>();
     public DbSet<ReminderResolution> ReminderResolutions => Set<ReminderResolution>();
     public DbSet<UpiTransaction> UpiTransactions => Set<UpiTransaction>();
     public DbSet<MerchantMapping> MerchantMappings => Set<MerchantMapping>();
@@ -154,6 +155,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
         b.Entity<MaintenanceRecord>().HasIndex(x => new { x.AccountId, x.VehicleId });
         b.Entity<VehicleDocument>().HasIndex(x => new { x.AccountId, x.VehicleId });
         b.Entity<SavingsTransaction>().HasIndex(x => new { x.AccountId, x.GoalId });
+        b.Entity<Income>().HasIndex(x => new { x.AccountId, x.ReceivedOn });
         b.Entity<UpiTransaction>(e =>
         {
             e.HasIndex(x => new { x.AccountId, x.Date });

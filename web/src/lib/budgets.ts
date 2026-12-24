@@ -1,4 +1,5 @@
 import type { AppData, Budget, Id, ISODate, UpiTransaction } from '../types'
+import { otherIncomeIn } from './income'
 import { monthlyCommitments } from './selectors'
 import { countsAsSpending } from './upi'
 
@@ -29,7 +30,11 @@ export function budgetStatuses(data: AppData, month: string): BudgetStatus[] {
 }
 
 export interface MoneyFlow {
+  /** Salaries plus other income this month. */
   income: number
+  salaries: number
+  /** Rent received, bonuses, interest… (the Income page). */
+  otherIncome: number
   commitments: number
   spending: number
   left: number
@@ -37,15 +42,17 @@ export interface MoneyFlow {
   missingSalary: Id[]
 }
 
-/** Income (salaries) vs monthly commitments vs this month's everyday UPI spending. */
+/** Income (salaries and other income) vs monthly commitments vs this month's everyday UPI spending. */
 export function moneyFlow(data: AppData, today: ISODate, onlyUserId?: Id): MoneyFlow {
   const activeIds = data.household?.members.filter((m) => m.status === 'active').map((m) => m.userId) ?? [data.currentUserId]
   const people = data.users.filter((u) => (onlyUserId ? u.id === onlyUserId : activeIds.includes(u.id)))
-  const income = people.reduce((s, u) => s + (u.salary ?? 0), 0)
+  const salaries = people.reduce((s, u) => s + (u.salary ?? 0), 0)
+  const otherIncome = people.reduce((s, u) => s + otherIncomeIn(data, today, u.id), 0)
+  const income = salaries + otherIncome
   const commitments = monthlyCommitments(data, today, onlyUserId).total
   const month = today.slice(0, 7)
   const spending = data.upiTransactions
     .filter((t) => t.date.startsWith(month) && everydaySpending(t) && (!onlyUserId || t.paidByUserId === onlyUserId))
     .reduce((s, t) => s + t.amount, 0)
-  return { income, commitments, spending, left: income - commitments - spending, missingSalary: people.filter((u) => !u.salary).map((u) => u.id) }
+  return { income, salaries, otherIncome, commitments, spending, left: income - commitments - spending, missingSalary: people.filter((u) => !u.salary).map((u) => u.id) }
 }
