@@ -1,8 +1,8 @@
 import { ExportMenu } from '../components/ExportMenu'
 import { downloadFile, exportBills, exportFuelLogs, exportMaintenance, exportPayments, exportSavingsGoals, exportSavingsTransactions, exportSubscriptions, exportUpiTransactions, exportVehicles } from '../lib/export'
-import { Bell, Check, Compass, Database, Download, KeyRound, LayoutDashboard, Palette, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
+import { Bell, BellRing, Check, Compass, Database, Download, KeyRound, LayoutDashboard, Palette, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
 import { useAppearance, type TextSize, type Theme } from '../lib/appearance'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AvatarPicker, type AvatarDraft } from '../components/AvatarPicker'
 import { NewPasswordFields, PasswordInput, newPasswordError } from '../components/PasswordFields'
@@ -14,6 +14,7 @@ import { isUpiId } from '../lib/upiPay'
 import { useCurrentUser, useStore } from '../store/AppStore'
 import { useAuth } from '../store/Auth'
 import { ApiError, apiFetch } from '../lib/api'
+import { disablePush, enablePush, isInstalled, isIos, pushEnabled, pushSupported, sendTestPush } from '../lib/push'
 import { roleOf } from '../store/profiles'
 import type { CurrencyCode } from '../types'
 
@@ -353,6 +354,125 @@ function DeleteAccountModal({ onClose, onBackup }: { onClose: () => void; onBack
   )
 }
 
+/** How this person hears about what's due: phone notifications on this device, their time, and email. */
+function RemindersCard() {
+  const { raw, updateReminderPrefs } = useStore()
+  const { mode, session } = useAuth()
+  const user = useCurrentUser()
+  const live = mode === 'supabase'
+  const [on, setOn] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const supported = live && pushSupported()
+  const needsInstall = live && isIos() && !isInstalled()
+  const s = raw.settings
+  const digest = user.emailDigest ?? (s.channels.email ? s.emailDigest : 'off')
+  const emailTo = user.email?.trim() || (user.role === 'admin' ? session?.email : undefined)
+
+  useEffect(() => {
+    if (supported) void pushEnabled(user.id).then(setOn)
+  }, [supported, user.id])
+
+  const run = async (action: () => Promise<string>) => {
+    setBusy(true)
+    setMessage(null)
+    try {
+      setMessage({ tone: 'ok', text: await action() })
+    } catch (e) {
+      setMessage({ tone: 'error', text: e instanceof Error ? e.message : 'Something went wrong. Try again.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader title="Your reminders" icon={BellRing} subtitle="How you hear about what's due" />
+      <div className="space-y-4 px-5 py-4">
+        <div className="rounded-lg border border-slate-200 px-4 py-3">
+          <p className="text-sm font-medium text-slate-800">Phone notifications on this device</p>
+          {!live ? (
+            <p className="mt-1 text-sm text-slate-500">Available when you sign in with your KleanAspect account (not in demo mode).</p>
+          ) : needsInstall ? (
+            <p className="mt-1 text-sm text-slate-500">
+              On iPhone, add KleanAspect to your Home Screen first (Share → <strong>Add to Home Screen</strong>), then open it from there and turn notifications on.
+            </p>
+          ) : !supported ? (
+            <p className="mt-1 text-sm text-slate-500">This browser can't show notifications. Use the installed app, or Chrome or Edge.</p>
+          ) : on ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-sm text-emerald-700">
+                <Check className="size-4" /> On
+              </span>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(async () => {
+                const sent = await sendTestPush()
+                return sent ? 'Test sent — it should appear in a few seconds.' : 'No device got it. Turn notifications off and on again.'
+              })}>
+                Send a test
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => {
+                await disablePush(user.id)
+                setOn(false)
+                return 'Notifications turned off for this device.'
+              })}>
+                Turn off
+              </Button>
+            </div>
+          ) : (
+            <div className="mt-2">
+              <Button size="sm" icon={BellRing} disabled={busy || on === null} onClick={() => void run(async () => {
+                await enablePush(user.id)
+                setOn(true)
+                return "Done. You'll get reminders here at your reminder time."
+              })}>
+                Turn on for this device
+              </Button>
+            </div>
+          )}
+          {message && (
+            <p className={message.tone === 'ok' ? 'mt-2 text-sm text-emerald-700' : 'mt-2 text-sm text-rose-700'} role={message.tone === 'error' ? 'alert' : 'status'}>
+              {message.text}
+            </p>
+          )}
+        </div>
+        <Field label="Reminder time" hint={`Every day, in the household's time zone (${s.timezone}).`}>
+          <Input
+            type="time"
+            value={user.reminderTime ?? '09:00'}
+            onChange={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && updateReminderPrefs({ reminderTime: e.target.value })}
+            className="w-36"
+          />
+        </Field>
+        <Toggle
+          checked={!user.hideNotificationAmounts}
+          onChange={(v) => updateReminderPrefs({ hideNotificationAmounts: !v })}
+          label="Show amounts in notifications"
+          description="Notifications appear on the lock screen. Turn off to show only what's due, not how much."
+        />
+        <Field
+          label="Email summary"
+          hint={
+            digest === 'off'
+              ? undefined
+              : emailTo
+                ? `Sent to ${emailTo}.`
+                : 'Add your email in Profile above to get it.'
+          }
+        >
+          <Select value={digest} onChange={(e) => updateReminderPrefs({ emailDigest: e.target.value as 'off' | 'daily' | 'weekly' })}>
+            <option value="off">Off</option>
+            <option value="daily">Daily — what's due in the next few days</option>
+            <option value="weekly">Weekly — every Monday</option>
+          </Select>
+        </Field>
+        <p className="text-xs text-slate-500">
+          Everyone in the household hears about shared items, and you're told when one is yours. Private items only reach their owner.
+        </p>
+      </div>
+    </Card>
+  )
+}
+
 /** Your own PIN: a button that opens the change form in a popup. */
 /** Theme and text size, for this device only. */
 function AppearanceCard() {
@@ -527,6 +647,7 @@ export function Settings() {
       <PageHeader title="Settings" description="Profile, dashboard preferences, notifications and privacy." />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <ProfileCard key={user.id} />
+        <RemindersCard key={`reminders-${user.id}`} />
 
         <Card>
           <CardHeader title="Dashboard" icon={LayoutDashboard} subtitle={isAdmin ? 'What gets highlighted when you log in' : 'Set by the admin for the household.'} />
@@ -565,14 +686,14 @@ export function Settings() {
         </Card>
 
         <Card>
-          <CardHeader title="Notifications" icon={Bell} subtitle={isAdmin ? undefined : 'Set by the admin for the household.'} />
+          <CardHeader title="Household reminders" icon={Bell} subtitle={isAdmin ? undefined : 'Set by the admin for the household.'} />
           <fieldset disabled={!isAdmin} className="space-y-4 px-5 py-4 disabled:opacity-60">
             <Field label="Default reminder timing for new items">
               <ReminderDaysPicker value={s.defaultReminderDays} onChange={(v) => updateSettings({ defaultReminderDays: v })} />
             </Field>
             <Toggle checked={s.channels.inApp} onChange={(v) => updateSettings({ channels: { ...s.channels, inApp: v } })} label="In-app notifications" />
             <Toggle checked={s.channels.email} onChange={(v) => updateSettings({ channels: { ...s.channels, email: v } })} label="Email notifications" />
-            <Field label="Email digest">
+            <Field label="Default email summary" hint="For anyone who hasn't chosen their own in Your reminders.">
               <Select value={s.emailDigest} onChange={(e) => updateSettings({ emailDigest: e.target.value as typeof s.emailDigest })} disabled={!s.channels.email}>
                 <option value="off">Off — individual reminders only</option>
                 <option value="daily">Daily summary</option>

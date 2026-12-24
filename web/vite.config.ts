@@ -42,6 +42,8 @@ export default defineConfig({
         // Client-side routes (/bills, /settings…) open the app shell when offline.
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/\.well-known\//],
+        // Reminders arrive as push messages; public/push-sw.js shows them.
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

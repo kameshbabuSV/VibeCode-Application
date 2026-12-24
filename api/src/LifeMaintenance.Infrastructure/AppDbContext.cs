@@ -48,6 +48,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
     public DbSet<HouseholdDocument> Documents => Set<HouseholdDocument>();
     public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
     public DbSet<SettleEntry> SettleEntries => Set<SettleEntry>();
+    public DbSet<PushDevice> PushDevices => Set<PushDevice>();
+    public DbSet<ReminderLog> ReminderLogs => Set<ReminderLog>();
 
     /// <summary>JSON settings for nested values stored in jsonb columns (enums spelled like the web app).</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -116,6 +118,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
             e.HasIndex(x => new { x.AccountId, x.Date });
             e.Property(x => x.Receipt).AsJson();
             e.Property(x => x.Query).AsJson();
+        });
+        b.Entity<PushDevice>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Endpoint).IsUnique();
+            e.HasIndex(x => new { x.AccountId, x.ProfileId });
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<ReminderLog>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.AccountId, x.ProfileId, x.Key }).IsUnique();
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<ActivityEntry>(e =>
         {

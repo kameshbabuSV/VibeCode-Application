@@ -70,6 +70,12 @@ public class Profile : Record
     public DateTimeOffset? TourSeenAt { get; set; }
     /// <summary>Where other members can pay this person back (Settle up's "Pay via UPI").</summary>
     public string? UpiId { get; set; }
+    /// <summary>When this person's daily reminders go out, "HH:mm" in the household's time zone. Null: 09:00.</summary>
+    public string? ReminderTime { get; set; }
+    /// <summary>Leave amounts out of phone notifications (they show on the lock screen).</summary>
+    public bool HideNotificationAmounts { get; set; }
+    /// <summary>This person's reminder email. Null: the household default (settings).</summary>
+    public EmailDigest? EmailDigest { get; set; }
 }
 
 /// <summary>At most one per login; created when a second profile is added.</summary>
