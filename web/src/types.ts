@@ -10,6 +10,13 @@ export type ISODate = string
  * A profile. One login account (email) can hold several profiles, e.g. you and
  * your partner; only the account owner signs in, members are profiles inside it.
  */
+/** Light/dark, text size and colour theme. Spelled as in lib/appearance.ts. */
+export interface ProfileAppearance {
+  theme: 'light' | 'dark' | 'system'
+  textSize: 'normal' | 'large'
+  palette: 'ocean' | 'forest' | 'sunset' | 'grape' | 'blossom' | 'cloud' | 'mint' | 'lavender' | 'sand'
+}
+
 export interface User {
   id: Id
   name: string
@@ -33,6 +40,8 @@ export interface User {
   hideNotificationAmounts?: boolean
   /** This person's reminder email (absent: the household default). */
   emailDigest?: 'off' | 'daily' | 'weekly'
+  /** How the app looks for this person, on every device they use (absent: the defaults). */
+  appearance?: ProfileAppearance
 
   /** False for profiles from before PINs (their owner sets one when they next open it). */
   hasPin?: boolean

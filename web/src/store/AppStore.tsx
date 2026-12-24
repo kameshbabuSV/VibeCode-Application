@@ -15,6 +15,7 @@ import { diff, mergeDeviceData } from './syncDiff'
 import { useProfileSession } from './ProfileGate'
 import { baseKey, cacheKey, changePinRemote, hashPin, PinError, readBase, readCache, visibleTo } from './profiles'
 import type {
+  ProfileAppearance,
   HouseholdDocument,
   AppData,
   CurrencyCode,
@@ -237,6 +238,8 @@ interface Store {
   markTourSeen(): void
   /** The opened profile's reminder choices (time, lock-screen amounts, email). */
   updateReminderPrefs(patch: Partial<Pick<User, 'reminderTime' | 'hideNotificationAmounts' | 'emailDigest'>>): void
+  /** Saves the current person's look; it follows them to every device. */
+  setAppearance(appearance: ProfileAppearance): void
   updateProfile(input: { profile: Partial<Pick<User, 'relationship' | 'email' | 'upiId'>> & Pick<User, 'name' | 'avatar' | 'color' | 'salary'>; currency: CurrencyCode }): void
   renameHousehold(name: string): void
   /** Changes who is responsible for a bill, subscription, vehicle or savings goal (not for private ones). */
@@ -845,6 +848,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setRaw((s) => ({ ...s, users: s.users.map((u) => (u.id === s.currentUserId ? { ...u, ...patch } : u)) }))
   }, [setRaw])
 
+  const setAppearance = useCallback((appearance: ProfileAppearance) => {
+    setRaw((s) => ({ ...s, users: s.users.map((u) => (u.id === s.currentUserId ? { ...u, appearance } : u)) }))
+  }, [setRaw])
+
   const markTourSeen = useCallback(() => {
     setRaw((s) => ({ ...s, users: s.users.map((u) => (u.id === s.currentUserId && !u.tourSeenAt ? { ...u, tourSeenAt: stamp() } : u)) }))
   }, [setRaw])
@@ -1184,6 +1191,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     addCustomReminder,
     updateSettings,
     updateProfile,
+    setAppearance,
     updateReminderPrefs,
     markTourSeen,
     renameHousehold,

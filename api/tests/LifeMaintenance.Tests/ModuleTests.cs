@@ -139,4 +139,28 @@ public class ModuleTests : IClassFixture<ApiFactory>
         await Sync(c, Me(", \"salary\": 50000"));
         Assert.NotNull(Seen(await Data(c)));
     }
+
+    [Fact]
+    public async Task A_profiles_look_is_saved_with_it_and_only_known_values_are_kept()
+    {
+        var c = await _api.Owner();
+        static string Me(string appearance) => $$"""
+        { "users": { "upsert": [ { "id": "u_k", "name": "Kamesh", "email": "k@example.com", "color": "bg-sky-600", "appearance": {{appearance}} } ] } }
+        """;
+        JsonNode? Look(JsonObject d) => d["users"]!.AsArray().Single(u => u!["id"]!.GetValue<string>() == "u_k")!["appearance"];
+
+        Assert.Null(Look(await Data(c)));
+        await Sync(c, Me("""{ "theme": "dark", "textSize": "large", "palette": "forest" }"""));
+        var look = Look(await Data(c))!;
+        Assert.Equal("dark", look["theme"]!.GetValue<string>());
+        Assert.Equal("large", look["textSize"]!.GetValue<string>());
+        Assert.Equal("forest", look["palette"]!.GetValue<string>());
+
+        // Anything the app doesn't know falls back to the default instead of being stored.
+        await Sync(c, Me("""{ "theme": "neon", "textSize": "huge", "palette": "<script>" }"""));
+        look = Look(await Data(c))!;
+        Assert.Equal("light", look["theme"]!.GetValue<string>());
+        Assert.Equal("normal", look["textSize"]!.GetValue<string>());
+        Assert.Equal("ocean", look["palette"]!.GetValue<string>());
+    }
 }

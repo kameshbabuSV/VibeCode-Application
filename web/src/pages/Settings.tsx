@@ -1,12 +1,13 @@
 import { ExportMenu } from '../components/ExportMenu'
 import { downloadFile, exportBills, exportFuelLogs, exportMaintenance, exportPayments, exportSavingsGoals, exportSavingsTransactions, exportSubscriptions, exportUpiTransactions, exportVehicles } from '../lib/export'
-import { Bell, BellRing, Check, Compass, Database, Download, KeyRound, LayoutDashboard, Palette, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
-import { useAppearance, type TextSize, type Theme } from '../lib/appearance'
+import { Bell, BellRing, Brush, Check, CheckCircle2, Compass, Database, Download, KeyRound, LayoutDashboard, Palette, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
+import { palettes, type TextSize, type Theme } from '../lib/appearance'
+import { useAppearance } from '../store/appearance'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AvatarPicker, type AvatarDraft } from '../components/AvatarPicker'
 import { NewPasswordFields, PasswordInput, newPasswordError } from '../components/PasswordFields'
-import { Button, Card, CardHeader, Chips, Field, Input, Modal, MoneyInput, PageHeader, ReminderDaysPicker, Select, Toggle } from '../components/ui'
+import { Button, Card, CardHeader, Chips, Field, Input, Modal, MoneyInput, PageHeader, ReminderDaysPicker, Select, Toggle, cx } from '../components/ui'
 import { addDays, formatDate } from '../lib/dates'
 import { money } from '../lib/format'
 import { currencies, currencyInfo, relationships, timezoneForCurrency } from '../lib/locale'
@@ -289,10 +290,10 @@ function DeleteAccountModal({ onClose, onBackup }: { onClose: () => void; onBack
       setBusy(false)
       return setError(err instanceof ApiError ? err.message : "Couldn't delete the account. Nothing was deleted — try again.")
     }
-    // Forget everything this device kept for the account (appearance settings stay).
+    // Forget everything this device kept for the account.
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const key = localStorage.key(i)
-      if (key?.startsWith('life-maintenance:') && key !== 'life-maintenance:appearance') localStorage.removeItem(key)
+      if (key?.startsWith('life-maintenance:')) localStorage.removeItem(key)
     }
     await logout()
     navigate('/login', { replace: true, state: { notice: 'Your KleanAspect account and all its data have been deleted.' } })
@@ -481,7 +482,7 @@ function AppearanceCard() {
   const [appearance, setAppearance] = useAppearance()
   return (
     <Card>
-      <CardHeader title="Appearance" icon={Palette} subtitle="Just for this device — each phone or computer can have its own." />
+      <CardHeader title="Appearance" icon={Palette} subtitle="Yours alone, on every device you use. Others in the household keep their own." />
       <div className="space-y-4 px-5 py-4">
         <Field label="Theme">
           <Chips<Theme>
@@ -506,6 +507,78 @@ function AppearanceCard() {
         </Field>
       </div>
     </Card>
+  )
+}
+
+/** Colour themes, each shown as a small preview of the app in that theme. Per device, like Appearance. */
+function ThemesCard() {
+  const [appearance, setAppearance] = useAppearance()
+  const groups = [
+    { menu: 'dark' as const, title: 'Bold', hint: 'Dark menu' },
+    { menu: 'light' as const, title: 'Light', hint: 'Pale menu' },
+  ]
+  return (
+    <Card>
+      <CardHeader title="Themes" icon={Brush} subtitle="Colours for buttons, links, the menu and the page. Yours alone, on every device." />
+      <div role="radiogroup" aria-label="Colour theme" className="space-y-4 px-5 py-4">
+        {groups.map((g) => (
+          <div key={g.menu}>
+            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
+              {g.title} <span className="font-normal normal-case tracking-normal text-slate-400">· {g.hint}</span>
+            </p>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {palettes
+                .filter((p) => p.menu === g.menu)
+                .map((p) => (
+                  <ThemeOption key={p.id} palette={p} on={appearance.palette === p.id} onPick={() => setAppearance({ ...appearance, palette: p.id })} />
+                ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
+/** A tiny version of the app in one theme: menu, page, a highlighted row and a button. */
+function ThemeOption({ palette: p, on, onPick }: { palette: (typeof palettes)[number]; on: boolean; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      aria-label={p.name}
+      data-palette={p.id}
+      onClick={onPick}
+      className={cx('overflow-hidden rounded-xl bg-white text-left ring-1 transition', on ? 'ring-2 ring-brand-600' : 'ring-slate-200 hover:ring-slate-300')}
+    >
+      <span className="flex h-20 bg-slate-50" aria-hidden>
+        <span className="flex w-7 flex-col items-center gap-1.5 border-r border-(--side-line) bg-(--side-bg) pt-2">
+          <span className="size-2 rounded-sm bg-(--side-accent)" />
+          <span className="h-1.5 w-4 rounded-sm bg-(--side-active)" />
+          <span className="h-1 w-3 rounded-full bg-(--side-muted) opacity-60" />
+          <span className="h-1 w-3 rounded-full bg-(--side-muted) opacity-60" />
+        </span>
+        <span className="flex flex-1 flex-col gap-1.5 p-2">
+          <span className="h-1.5 w-10 rounded-full bg-slate-300" />
+          <span className="flex items-center gap-1 rounded-md bg-white px-1.5 py-1 ring-1 ring-slate-200">
+            <span className="size-2 rounded-full bg-brand-500" />
+            <span className="h-1 w-8 rounded-full bg-slate-200" />
+          </span>
+          <span className="mt-auto flex items-center justify-between">
+            <span className="h-1 w-6 rounded-full bg-brand-600" />
+            <span className="rounded bg-brand-600 px-2 py-0.5 text-[8px] font-semibold text-white">Pay</span>
+          </span>
+        </span>
+      </span>
+      <span className="flex items-start justify-between gap-2 border-t border-slate-100 px-3 py-2">
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-slate-900">{p.name}</span>
+          <span className="block text-xs text-slate-500">{p.mood}</span>
+        </span>
+        {on && <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-brand-600" />}
+      </span>
+    </button>
   )
 }
 
@@ -728,6 +801,7 @@ export function Settings() {
         </Card>
 
         <AppearanceCard />
+        <ThemesCard />
         <TourCard />
         <PinCard />
         {authMode === 'supabase' && isAdmin && <PasswordCard />}

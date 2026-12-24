@@ -1,5 +1,5 @@
 import { MoreHorizontal, type LucideIcon } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from './ui'
 
@@ -27,13 +27,20 @@ export function RowMenu({ items, label = 'More actions' }: { items: (RowMenuItem
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
 
-  useLayoutEffect(() => {
-    if (!open || !button.current) return
+  // Sits under the button (or above it near the bottom of the screen). Returns false once the button is off screen.
+  const place = useCallback(() => {
+    if (!button.current) return false
     const r = button.current.getBoundingClientRect()
+    if (r.bottom < 0 || r.top > window.innerHeight) return false
     const right = window.innerWidth - r.right
     const estimated = list.length * 36 + 12
     setPos(r.bottom + estimated > window.innerHeight - 8 ? { bottom: window.innerHeight - r.top + 4, right } : { top: r.bottom + 4, right })
-  }, [open, list.length])
+    return true
+  }, [list.length])
+
+  useLayoutEffect(() => {
+    if (open) place()
+  }, [open, place])
 
   useEffect(() => {
     if (!open) return
@@ -49,15 +56,21 @@ export function RowMenu({ items, label = 'More actions' }: { items: (RowMenuItem
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
-    window.addEventListener('scroll', close, true)
-    window.addEventListener('resize', close)
+    // Scrolling (a phone's page may still be gliding when ⋯ is tapped) or the address bar sliding
+    // moves the menu with its button; it only closes once the button has left the screen.
+    const follow = (e: Event) => {
+      if (e.target instanceof Node && menu.current?.contains(e.target)) return
+      if (!place()) close()
+    }
+    window.addEventListener('scroll', follow, true)
+    window.addEventListener('resize', follow)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
-      window.removeEventListener('scroll', close, true)
-      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', follow, true)
+      window.removeEventListener('resize', follow)
     }
-  }, [open])
+  }, [open, place])
 
   if (!list.length) return null
 

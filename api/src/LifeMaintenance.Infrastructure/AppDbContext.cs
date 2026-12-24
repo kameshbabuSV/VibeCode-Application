@@ -101,6 +101,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
             e.HasOne(typeof(Account)).WithMany().HasForeignKey(nameof(IRecord.AccountId)).OnDelete(DeleteBehavior.Cascade);
         }
 
+        b.Entity<Profile>(e => e.Property(x => x.Appearance).AsJson());
         b.Entity<Household>(e =>
         {
             e.HasIndex(x => x.AccountId).IsUnique(); // one household per login
