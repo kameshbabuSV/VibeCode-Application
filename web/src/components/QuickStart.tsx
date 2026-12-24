@@ -1,7 +1,8 @@
-import { Car, Check, CheckCircle2, Circle, FileSpreadsheet, Receipt, Repeat, Sparkles, UserPlus, X } from 'lucide-react'
+import { Car, Check, CheckCircle2, ChevronDown, Circle, FileSpreadsheet, Plus, Receipt, Repeat, Sparkles, UserPlus, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { addMonths, dayOfMonth } from '../lib/dates'
+import { money } from '../lib/format'
 import { currencyInfo } from '../lib/locale'
 import { useStore } from '../store/AppStore'
 import { useAuth } from '../store/Auth'
@@ -21,21 +22,25 @@ interface BillTemplate {
   variable?: boolean
   frequency: Frequency
   emoji: string
+  /** Usual due day of the month, used when the bill is added in one tap (editable later). */
+  day: number
+  /** Shown first, as a tile, on the starter card. */
+  common?: boolean
 }
 
 export const billTemplates: BillTemplate[] = [
-  { key: 'rent', name: 'Rent', category: 'housing', frequency: 'monthly', emoji: '🏠' },
-  { key: 'electricity', name: 'Electricity', category: 'utilities', variable: true, frequency: 'monthly', emoji: '💡' },
-  { key: 'water', name: 'Water', category: 'utilities', variable: true, frequency: 'monthly', emoji: '🚰' },
-  { key: 'gas', name: 'Gas cylinder / piped gas', category: 'utilities', variable: true, frequency: 'monthly', emoji: '🔥' },
-  { key: 'mobile', name: 'Mobile recharge', category: 'mobile', frequency: 'monthly', emoji: '📱' },
-  { key: 'broadband', name: 'Broadband / Wi-Fi', category: 'internet', frequency: 'monthly', emoji: '🌐' },
-  { key: 'maintenance', name: 'Society maintenance', category: 'housing', frequency: 'monthly', emoji: '🏢' },
-  { key: 'help', name: 'House help', category: 'housing', frequency: 'monthly', emoji: '🧹' },
-  { key: 'card', name: 'Credit card bill', category: 'credit-card', variable: true, frequency: 'monthly', emoji: '💳' },
-  { key: 'emi', name: 'Loan EMI', category: 'loan', frequency: 'monthly', emoji: '🏦' },
-  { key: 'insurance', name: 'Insurance premium', category: 'insurance', frequency: 'yearly', emoji: '🛡️' },
-  { key: 'school', name: 'School / tuition fees', category: 'education', frequency: 'quarterly', emoji: '🎒' },
+  { key: 'rent', name: 'Rent', category: 'housing', frequency: 'monthly', emoji: '🏠', day: 5, common: true },
+  { key: 'electricity', name: 'Electricity', category: 'utilities', variable: true, frequency: 'monthly', emoji: '💡', day: 15, common: true },
+  { key: 'water', name: 'Water', category: 'utilities', variable: true, frequency: 'monthly', emoji: '🚰', day: 15 },
+  { key: 'gas', name: 'Gas cylinder / piped gas', category: 'utilities', variable: true, frequency: 'monthly', emoji: '🔥', day: 20 },
+  { key: 'mobile', name: 'Mobile recharge', category: 'mobile', frequency: 'monthly', emoji: '📱', day: 28, common: true },
+  { key: 'broadband', name: 'Broadband / Wi-Fi', category: 'internet', frequency: 'monthly', emoji: '🌐', day: 10, common: true },
+  { key: 'maintenance', name: 'Society maintenance', category: 'housing', frequency: 'monthly', emoji: '🏢', day: 10, common: true },
+  { key: 'help', name: 'House help', category: 'housing', frequency: 'monthly', emoji: '🧹', day: 1 },
+  { key: 'card', name: 'Credit card bill', category: 'credit-card', variable: true, frequency: 'monthly', emoji: '💳', day: 20, common: true },
+  { key: 'emi', name: 'Loan EMI', category: 'loan', frequency: 'monthly', emoji: '🏦', day: 5 },
+  { key: 'insurance', name: 'Insurance premium', category: 'insurance', frequency: 'yearly', emoji: '🛡️', day: 1 },
+  { key: 'school', name: 'School / tuition fees', category: 'education', frequency: 'quarterly', emoji: '🎒', day: 10 },
 ]
 
 interface SubTemplate {
@@ -76,10 +81,27 @@ export function QuickStart() {
   const [hidden, setHidden] = useState(() => localStorage.getItem(key) === '1')
   const [open, setOpen] = useState<'bills' | 'subs' | 'vehicle' | 'member' | null>(null)
 
+  // Each person's own checklist, ticked only by what they add themselves. Bills someone else set up,
+  // even ones given to them, don't count: they may still have bills of their own to add.
+  const me = data.currentUserId
+  const addedByMe = (r: { createdByUserId: string }) => r.createdByUserId === me
+  const forMe = data.bills.filter((b) => !addedByMe(b) && (b.ownerUserId === me || b.responsibleUserId === me))
+  const setUpBy = forMe.length ? (data.users.find((u) => u.id === forMe[0].createdByUserId)?.name.split(' ')[0] ?? 'Someone') : ''
+  const othersBills = data.bills.some((b) => !addedByMe(b))
   const steps = [
-    { id: 'bills' as const, done: data.bills.length > 0, icon: Receipt, title: 'Add your regular bills', text: 'Rent, electricity, mobile, EMIs — pick from a list.' },
-    { id: 'subs' as const, done: data.subscriptions.length > 0, icon: Repeat, title: 'Add subscriptions', text: 'Netflix, Prime, YouTube… and when they renew.' },
-    { id: 'vehicle' as const, done: data.vehicles.length > 0, icon: Car, title: 'Add a vehicle', text: 'Service, insurance and PUC reminders.' },
+    {
+      id: 'bills' as const,
+      done: data.bills.some(addedByMe),
+      icon: Receipt,
+      title: 'Add your regular bills',
+      text: forMe.length
+        ? `${setUpBy} set up ${forMe.length === 1 ? `${forMe[0].name}` : `${forMe.length} bills`} for you. Add any others you pay: mobile, card, EMIs…`
+        : othersBills
+          ? 'Shared ones are already here. Add the ones you pay: mobile, card, EMIs…'
+          : 'Rent, electricity, mobile, EMIs — pick from a list.',
+    },
+    { id: 'subs' as const, done: data.subscriptions.some(addedByMe), icon: Repeat, title: 'Add subscriptions', text: 'Netflix, Prime, YouTube… and when they renew.' },
+    { id: 'vehicle' as const, done: data.vehicles.some(addedByMe), icon: Car, title: 'Add a vehicle', text: 'Service, insurance and PUC reminders.' },
   ]
   // Not part of setting up: many people use the app alone, and importing UPI statements is a month-end job.
   const extras = [
@@ -167,6 +189,162 @@ export function QuickStart() {
   }
 }
 
+// ---------------------------------------------------------------- Starter (empty account)
+
+const starterKey = (account: string, what: 'done' | 'open') => `life-maintenance:starter-${what}:${account}`
+
+/**
+ * A new household's first screen: a list of common bills to add one by one. It shows while the household has
+ * nothing yet, stays open while bills are being added from it, and goes once they tap Done (or Skip).
+ */
+export function useStarter() {
+  const { data } = useStore()
+  const { session } = useAuth()
+  const account = session?.accountId ?? ''
+  const [done, setDone] = useState(() => localStorage.getItem(starterKey(account, 'done')) === '1')
+  const empty = data.bills.length === 0 && data.subscriptions.length === 0
+  const open = localStorage.getItem(starterKey(account, 'open')) === '1'
+  const finish = () => {
+    localStorage.setItem(starterKey(account, 'done'), '1')
+    localStorage.removeItem(starterKey(account, 'open'))
+    setDone(true)
+  }
+  const keepOpen = () => localStorage.setItem(starterKey(account, 'open'), '1')
+  return { show: !done && (empty || open), finish, keepOpen }
+}
+
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`
+
+/** Common bills as a list: tap Add, type the amount, Save. One bill at a time, nothing else to learn. */
+export function StarterCard({ onFinish, onAdded }: { onFinish: () => void; onAdded: () => void }) {
+  const { data, today, saveBill } = useStore()
+  const symbol = currencyInfo(data.settings.currency).symbol
+  const [more, setMore] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [amount, setAmount] = useState<number | ''>('')
+  const [day, setDay] = useState(1)
+  const [nextDate, setNextDate] = useState<ISODate>(today)
+  const [error, setError] = useState('')
+  const added = new Map(data.bills.map((b) => [b.name, b]))
+  const rows = billTemplates.filter((t) => t.common || more)
+
+  const start = (t: BillTemplate) => {
+    setEditing(t.key)
+    setAmount('')
+    setDay(t.day)
+    setNextDate(nextOnDay(today, t.day))
+    setError('')
+  }
+  const save = (t: BillTemplate) => {
+    if (amount === '' || amount <= 0) return setError(t.variable ? 'Enter the usual amount (a rough figure is fine).' : 'Enter the amount.')
+    saveBill({
+      name: t.name,
+      category: t.category,
+      amountType: t.variable ? 'variable' : 'fixed',
+      amount,
+      recurrence: { frequency: t.frequency, startDate: t.frequency === 'monthly' ? nextOnDay(today, day) : nextDate },
+      paymentMethod: t.category === 'loan' ? 'auto-debit' : undefined,
+      reminderDaysBefore: data.settings.defaultReminderDays,
+      priority: t.category === 'housing' || t.category === 'loan' || t.category === 'credit-card' ? 'high' : 'normal',
+      status: 'active',
+      ownerUserId: data.currentUserId,
+      responsibleUserId: data.currentUserId,
+    })
+    onAdded()
+    setEditing(null)
+  }
+  const count = billTemplates.filter((t) => added.has(t.name)).length
+
+  return (
+    <Card className="mb-6">
+      <div role="region" aria-label="Add your monthly bills">
+        <div className="px-4 pt-5 sm:px-5">
+          <h2 className="text-lg font-semibold text-slate-900">Add your monthly bills</h2>
+          <p className="mt-1 text-sm text-slate-500">Tap Add, enter the amount, and you’ll be reminded before each one is due.</p>
+        </div>
+        <ul className="mt-3 divide-y divide-slate-100 border-y border-slate-100">
+          {rows.map((t) => {
+            const bill = added.get(t.name)
+            const isOpen = editing === t.key
+            return (
+              <li key={t.key} className={cx('px-4 sm:px-5', isOpen && 'bg-brand-50/40')}>
+                <div className="flex min-h-14 items-center gap-3 py-2">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-xl" aria-hidden>
+                    {t.emoji}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium text-slate-900">{t.name}</span>
+                    {bill ? (
+                      <span className="flex items-center gap-1 text-sm text-emerald-700">
+                        <CheckCircle2 className="size-4" /> {money(bill.amount)} · added
+                      </span>
+                    ) : (
+                      <span className="block text-xs text-slate-500">{t.frequency === 'monthly' ? 'Every month' : t.frequency === 'quarterly' ? 'Every 3 months' : 'Every year'}</span>
+                    )}
+                  </span>
+                  {!bill && !isOpen && (
+                    <Button variant="secondary" size="sm" icon={Plus} onClick={() => start(t)} aria-label={`Add ${t.name}`}>
+                      Add
+                    </Button>
+                  )}
+                </div>
+                {isOpen && (
+                  <div className="pb-4">
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-medium text-slate-600">{t.variable ? 'Usual amount' : 'Amount'}</span>
+                        <MoneyInput symbol={symbol} value={amount} onChange={setAmount} autoFocus aria-label={`${t.name} amount`} placeholder="0" onKeyDown={(e) => e.key === 'Enter' && save(t)} />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-medium text-slate-600">Due on</span>
+                        {t.frequency === 'monthly' ? (
+                          <Select value={day} onChange={(e) => setDay(Number(e.target.value))} aria-label={`${t.name} due day`}>
+                            {Array.from({ length: 31 }, (_, i) => i + 1).map((n) => (
+                              <option key={n} value={n}>
+                                {ordinal(n)} of the month
+                              </option>
+                            ))}
+                          </Select>
+                        ) : (
+                          <Input type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} aria-label={`${t.name} next due date`} />
+                        )}
+                      </label>
+                    </div>
+                    {error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
+                    <div className="mt-3 flex gap-2">
+                      <Button className="flex-1 sm:flex-none" icon={Check} onClick={() => save(t)}>
+                        Save
+                      </Button>
+                      <Button variant="ghost" onClick={() => setEditing(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+        {!more && (
+          <button type="button" onClick={() => setMore(true)} className="flex w-full items-center justify-center gap-1 px-4 py-3 text-sm font-medium text-brand-600 hover:bg-slate-50">
+            <ChevronDown className="size-4" /> Show more bills
+          </button>
+        )}
+        <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-4 sm:px-5">
+          <p className="text-sm text-slate-500">{count ? `${count} bill${count === 1 ? '' : 's'} added` : 'You can add more any time.'}</p>
+          {count ? (
+            <Button onClick={onFinish}>Done</Button>
+          ) : (
+            <Button variant="ghost" onClick={onFinish}>
+              Skip for now
+            </Button>
+          )}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
 // ---------------------------------------------------------------- Bills
 
 interface BillDraft {
@@ -178,7 +356,9 @@ interface BillDraft {
 export function QuickBillsModal({ onClose }: { onClose: () => void }) {
   const { data, today, saveBill } = useStore()
   const symbol = currencyInfo(data.settings.currency).symbol
-  const existing = new Set(data.bills.map((b) => b.name.toLowerCase()))
+  const me = data.currentUserId
+  const firstName = (id: string) => data.users.find((u) => u.id === id)?.name.split(' ')[0] ?? 'Someone'
+  const sameName = (name: string) => data.bills.filter((b) => b.name.toLowerCase() === name.toLowerCase())
   const [picked, setPicked] = useState<Record<string, BillDraft>>({})
   const [error, setError] = useState('')
   const toggle = (key: string) =>
@@ -197,7 +377,8 @@ export function QuickBillsModal({ onClose }: { onClose: () => void }) {
     for (const t of chosen) {
       const d = picked[t.key]
       saveBill({
-        name: t.name,
+        // Someone else already has one (their mobile, say): name this one after you so the two are told apart.
+        name: sameName(t.name).length ? `${t.name} (${firstName(me)})` : t.name,
         category: t.category,
         amountType: t.variable ? 'variable' : 'fixed',
         amount: Number(d.amount),
@@ -234,7 +415,9 @@ export function QuickBillsModal({ onClose }: { onClose: () => void }) {
       <ul className="grid grid-cols-1 gap-2">
         {billTemplates.map((t) => {
           const d = picked[t.key]
-          const have = existing.has(t.name.toLowerCase())
+          const same = sameName(t.name)
+          const mineToo = same.some((b) => b.ownerUserId === me || b.responsibleUserId === me)
+          const theirs = same.find((b) => b.responsibleUserId !== me)
           return (
             <li key={t.key} className={cx('rounded-xl border px-3 py-2.5', d ? 'border-brand-300 bg-brand-50/40' : 'border-slate-200')}>
               <label className="flex cursor-pointer items-center gap-3">
@@ -247,7 +430,7 @@ export function QuickBillsModal({ onClose }: { onClose: () => void }) {
                   <span className="block text-xs text-slate-500">
                     {t.frequency === 'monthly' ? 'Monthly' : t.frequency === 'quarterly' ? 'Every 3 months' : 'Yearly'}
                     {t.variable ? ' · amount varies' : ''}
-                    {have ? ' · you already have one' : ''}
+                    {mineToo ? ' · you already have one' : theirs ? ` · ${firstName(theirs.responsibleUserId)} has one — add yours if it’s separate` : ''}
                   </span>
                 </span>
               </label>
@@ -290,7 +473,8 @@ interface SubDraft {
 export function QuickSubscriptionsModal({ onClose }: { onClose: () => void }) {
   const { data, today, saveSubscription } = useStore()
   const symbol = currencyInfo(data.settings.currency).symbol
-  const existing = new Set(data.subscriptions.map((s) => s.name.toLowerCase()))
+  const holder = (name: string) => data.subscriptions.find((x) => x.name.toLowerCase() === name.toLowerCase())
+  const firstName = (id: string) => data.users.find((u) => u.id === id)?.name.split(' ')[0] ?? 'Someone'
   const [picked, setPicked] = useState<Record<string, SubDraft>>({})
   const [error, setError] = useState('')
   const chosen = subscriptionTemplates.filter((t) => picked[t.key])
@@ -352,7 +536,11 @@ export function QuickSubscriptionsModal({ onClose }: { onClose: () => void }) {
                 <input type="checkbox" checked={!!d} onChange={() => toggle(t)} className="size-4 accent-brand-600" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-slate-900">{t.name}</span>
-                  <span className="block text-xs text-slate-500">{existing.has(t.name.toLowerCase()) ? 'You already have this one' : `Usually ${symbol}${t.price}`}</span>
+                  <span className="block text-xs text-slate-500">{(() => {
+                    const h = holder(t.name)
+                    if (!h) return `Usually ${symbol}${t.price}`
+                    return h.ownerUserId === data.currentUserId || h.responsibleUserId === data.currentUserId ? 'You already have this one' : `${firstName(h.responsibleUserId)} already has this one`
+                  })()}</span>
                 </span>
               </label>
               {d && (

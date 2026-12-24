@@ -188,7 +188,7 @@ function DocumentRow({ doc, highlight, onEdit, onDelete }: { doc: HouseholdDocum
   )
 }
 
-function DocumentFormModal({ doc, onClose }: { doc?: HouseholdDocument; onClose: () => void }) {
+export function DocumentFormModal({ doc, onClose }: { doc?: HouseholdDocument; onClose: () => void }) {
   const { raw, saveDocument } = useStore()
   const members = useMembers()
   const [title, setTitle] = useState(doc?.title ?? '')

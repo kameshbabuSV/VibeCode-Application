@@ -29,6 +29,7 @@ import { allOccurrenceViews, goalProgress, monthlyCommitments, nextDueFor, type 
 import { monthlyEquivalent as goalMonthly, nextInstalment } from '../lib/sip'
 import { useStore, type ResponsibleKind } from '../store/AppStore'
 import { roleOf } from '../store/profiles'
+import { useItemActions } from '../components/ItemMenu'
 import type { ContributionModel, Id } from '../types'
 
 // How the household divides costs. Only "assigned" is used today; how to split
@@ -39,6 +40,8 @@ const modelCopy: Record<ContributionModel, { label: string; detail: string }> = 
   percentage: { label: 'Percentage split', detail: 'Split by agreed percentages, such as 60:40.' },
   fixed: { label: 'Fixed contributions', detail: 'Each member contributes a fixed amount, such as ₹10,000 and ₹5,000.' },
 }
+
+const itemKind = { bills: 'bill', subscriptions: 'subscription', vehicles: 'vehicle', savings: 'goal' } as const
 
 const moduleKind: Record<Exclude<ModuleKey, 'reminders' | 'documents'>, ResponsibleKind> = {
   bills: 'bills',
@@ -94,6 +97,7 @@ function RenameModal({ open, current, onClose, onSave }: { open: boolean; curren
 
 export function Household() {
   const { data, raw, today, removeMember, renameHousehold, setResponsible, setOwner, isAdmin } = useStore()
+  const itemActions = useItemActions()
   const [member, setMember] = useState<string>('all')
   const [adding, setAdding] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -365,6 +369,7 @@ export function Household() {
                     <td className="px-3 py-3 text-right">
                       <RowMenu
                         items={[
+                          ...itemActions.items({ kind: itemKind[r.module], id: r.id }, { open: false, editOnly: true }),
                           { label: 'Open', icon: ExternalLink, onClick: () => navigate(r.href) },
                           // Anyone can change who pays; it takes effect straight away.
                           // With two people it's one click; with more, a picker keeps the menu short.
@@ -497,6 +502,7 @@ export function Household() {
         />
       )}
       {confirmDialog}
+      {itemActions.dialogs}
     </>
   )
 }

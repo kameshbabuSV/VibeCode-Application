@@ -36,6 +36,27 @@ export function useMembers() {
  * "Private": only the person who adds the item sees it (not other members, not even the admin).
  * Offered when adding, and to the item's owner when editing.
  */
+/**
+ * Who owns an item (the only one who can delete or transfer it). Shown when editing, to the owner only,
+ * and only for shared items in a household with more than one person.
+ */
+export function OwnerField({ value, onChange, savedOwner, isPrivate, className }: { value: Id; onChange: (v: Id) => void; savedOwner?: Id; isPrivate: boolean; className?: string }) {
+  const { raw } = useStore()
+  const members = useMembers()
+  if (!savedOwner || savedOwner !== raw.currentUserId || members.length < 2 || isPrivate) return null
+  return (
+    <Field label="Owner" hint="Only the owner can delete it or hand it over. Saving with someone else makes them the owner." className={className}>
+      <Select value={value} onChange={(e) => onChange(e.target.value)}>
+        {members.map((u) => (
+          <option key={u.id} value={u.id}>
+            {u.id === raw.currentUserId ? `${u.name} (you)` : u.name}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  )
+}
+
 export function PrivateField({ checked, onChange, ownerUserId, className, what = 'it' }: { checked: boolean; onChange: (v: boolean) => void; ownerUserId?: Id; className?: string; what?: string }) {
   const { raw, isAdmin } = useStore()
   if (ownerUserId && ownerUserId !== raw.currentUserId) return null
@@ -130,6 +151,7 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
   const [startDate, setStartDate] = useState<ISODate>(bill?.recurrence.startDate ?? today)
   const [method, setMethod] = useState<PaymentMethod | ''>(bill?.paymentMethod ?? '')
   const [responsible, setResponsible] = useState<Id>(bill?.responsibleUserId ?? raw.currentUserId)
+  const [owner, setOwner] = useState<Id>(bill?.ownerUserId ?? raw.currentUserId)
   const [isPrivate, setIsPrivate] = useState(!!bill?.isPrivate)
   const [reminders, setReminders] = useState<number[]>(bill?.reminderDaysBefore ?? raw.settings.defaultReminderDays)
   const notifyAt = useNotificationTime(bill?.reminderTime)
@@ -175,7 +197,7 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
         priority,
         notes: notes.trim() || undefined,
         status: bill?.status ?? 'active',
-        ownerUserId: bill?.ownerUserId ?? raw.currentUserId,
+        ownerUserId: owner,
         responsibleUserId: responsible,
         isPrivate,
         payeeUpiId: payeeUpi.trim() || undefined,
@@ -325,6 +347,7 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
         </Field>
 
         <PrivateField checked={isPrivate} onChange={setIsPrivate} ownerUserId={bill?.ownerUserId} what="this bill and its payments" className="sm:col-span-2" />
+        <OwnerField value={owner} onChange={setOwner} savedOwner={bill?.ownerUserId} isPrivate={isPrivate} className="sm:col-span-2" />
 
         {members.length > 1 && !isPrivate && (
           <Field label="Responsible for paying" hint="Everyone on this login can see the bill; this says whose job it is." className="sm:col-span-2">
@@ -601,6 +624,7 @@ export function SubscriptionFormModal({ open, onClose, sub, onSaved }: { open: b
   const [autoRenew, setAutoRenew] = useState<'yes' | 'no' | 'unknown'>(sub?.autoRenew ?? 'yes')
   const [isTrial, setIsTrial] = useState(!!sub?.trialEndsOn)
   const [responsible, setResponsible] = useState<Id>(sub?.responsibleUserId ?? raw.currentUserId)
+  const [owner, setOwner] = useState<Id>(sub?.ownerUserId ?? raw.currentUserId)
   const [isPrivate, setIsPrivate] = useState(!!sub?.isPrivate)
   const [reminders, setReminders] = useState<number[]>(sub?.reminderDaysBefore ?? raw.settings.defaultReminderDays)
   const notifyAt = useNotificationTime(sub?.reminderTime)
@@ -624,7 +648,7 @@ export function SubscriptionFormModal({ open, onClose, sub, onSaved }: { open: b
         reminderDaysBefore: reminders,
         reminderTime: notifyAt.value,
         notes: notes.trim() || undefined,
-        ownerUserId: sub?.ownerUserId ?? raw.currentUserId,
+        ownerUserId: owner,
         responsibleUserId: responsible,
         isPrivate,
       },
@@ -702,6 +726,7 @@ export function SubscriptionFormModal({ open, onClose, sub, onSaved }: { open: b
           )}
         </div>
         <PrivateField checked={isPrivate} onChange={setIsPrivate} ownerUserId={sub?.ownerUserId} what="this subscription and its renewals" className="sm:col-span-2" />
+        <OwnerField value={owner} onChange={setOwner} savedOwner={sub?.ownerUserId} isPrivate={isPrivate} className="sm:col-span-2" />
         <Field label="Remind me" className="sm:col-span-2">
           <ReminderDaysPicker value={reminders} onChange={setReminders} />
         </Field>

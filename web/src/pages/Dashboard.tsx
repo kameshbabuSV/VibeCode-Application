@@ -3,7 +3,8 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ProductTour } from '../components/ProductTour'
 import { DueRow } from '../components/DueRow'
-import { QuickStart } from '../components/QuickStart'
+import { QuickStart, StarterCard, useStarter } from '../components/QuickStart'
+import { ItemMenu } from '../components/ItemMenu'
 import { ReminderPrompt } from '../components/ReminderPrompt'
 import { BudgetAlerts, MoneyFlowCard } from '../components/Budgets'
 import { SettleAlert } from '../components/SettleAlert'
@@ -68,7 +69,9 @@ export function Dashboard() {
   // Unseen tours start by themselves, and stop if a sync brings in "seen" from another device.
   const [asked, setAsked] = useState(() => params.get('tour') === '1')
   const [closed, setClosed] = useState(false)
-  const touring = asked || (!user.tourSeenAt && !closed)
+  // An empty household starts with the starter card; the tour waits until something is added (or it's skipped).
+  const starter = useStarter()
+  const touring = asked || (!user.tourSeenAt && !closed && !starter.show)
   const endTour = () => {
     setAsked(false)
     setClosed(true)
@@ -164,7 +167,9 @@ export function Dashboard() {
             {greeting()}, {user.name.split(' ')[0]}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            {overdue.length > 0
+            {starter.show
+              ? 'Add what you pay and KleanAspect reminds you before each one is due.'
+              : overdue.length > 0
               ? `${overdue.length} item${overdue.length > 1 ? 's need' : ' needs'} ${scope === 'mine' ? 'your ' : ''}attention and ${upcoming.length} coming up in the next ${settings.timelineDays} days.`
               : `${scope === 'mine' ? "You're" : 'All'} caught up. ${upcoming.length} items coming up in the next ${settings.timelineDays} days.`}
           </p>
@@ -180,6 +185,10 @@ export function Dashboard() {
       </div>
 
       <ReminderPrompt wait={touring} />
+      {starter.show ? (
+        <StarterCard onFinish={starter.finish} onAdded={starter.keepOpen} />
+      ) : (
+        <>
       <QuickStart />
       <UpiMatches compact className="mb-6" />
 
@@ -235,7 +244,7 @@ export function Dashboard() {
               <CardHeader title={<span className="text-rose-700">Needs attention</span>} subtitle="Missed or unpaid commitments" icon={AlertTriangle} action={<TextLink to="/reminders">Reminder centre</TextLink>} />
               <div className="divide-y divide-slate-100">
                 {overdue.map((i) => (
-                  <DueRow key={i.id} item={i} actions={rowActions(i)} />
+                  <DueRow key={i.id} item={i} actions={<>{rowActions(i)}<ItemMenu item={i} /></>} />
                 ))}
               </div>
             </Card>
@@ -251,7 +260,7 @@ export function Dashboard() {
             {important.length ? (
               <div className="divide-y divide-slate-100">
                 {important.map((i) => (
-                  <DueRow key={i.id} item={i} actions={rowActions(i)} />
+                  <DueRow key={i.id} item={i} actions={<>{rowActions(i)}<ItemMenu item={i} /></>} />
                 ))}
               </div>
             ) : (
@@ -283,7 +292,7 @@ export function Dashboard() {
                     </div>
                     <div className="divide-y divide-slate-100">
                       {list.map((i) => (
-                        <DueRow key={i.id} item={i} showDate={false} highlight={i.module === 'bills' && i.isImportant} actions={rowActions(i)} />
+                        <DueRow key={i.id} item={i} showDate={false} highlight={i.module === 'bills' && i.isImportant} actions={<>{rowActions(i)}<ItemMenu item={i} /></>} />
                       ))}
                     </div>
                   </div>
@@ -305,6 +314,9 @@ export function Dashboard() {
           <VehicleWidget inScope={recordInScope} />
         </div>
       </div>
+
+        </>
+      )}
 
       {touring && <ProductTour onClose={endTour} />}
       <PaymentModal view={paying} onClose={() => setPaying(null)} />

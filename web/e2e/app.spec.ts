@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { openPage, signIn, skipTour } from './helpers'
 
 test.describe('demo household', () => {
@@ -90,7 +90,7 @@ test('dark mode and large text are saved per device', async ({ page }) => {
 })
 })
 
-test('a new login sets up a profile and adds bills from the quick start', async ({ page }) => {
+async function newLogin(page: Page) {
   await page.goto('/login')
   await page.getByLabel('Username').fill('new')
   await page.locator('input[autocomplete="current-password"]').fill('new')
@@ -99,6 +99,44 @@ test('a new login sets up a profile and adds bills from the quick start', async 
   await page.getByLabel('PIN', { exact: true }).fill('2468')
   await page.getByLabel('Confirm PIN').fill('2468')
   await page.getByRole('button', { name: 'Create profile' }).click()
+}
+
+test('a new household adds its bills one by one from a simple list', async ({ page }) => {
+  await newLogin(page)
+  // Nothing yet: the list comes first, and the tour waits for it.
+  const starter = page.getByRole('region', { name: 'Add your monthly bills' })
+  await expect(starter).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Product tour' })).toHaveCount(0)
+
+  await starter.getByRole('button', { name: 'Add Rent' }).click()
+  await expect(starter.getByLabel('Rent due day')).toHaveValue('5')
+  await starter.getByLabel('Rent amount').fill('18000')
+  await page.screenshot({ path: `e2e/screenshots/starter-${test.info().project.name}.png` })
+  await starter.getByRole('button', { name: 'Save' }).click()
+  await expect(starter.getByText('₹18,000 · added')).toBeVisible()
+
+  // The list stays open for the next one.
+  await starter.getByRole('button', { name: 'Add Electricity' }).click()
+  await starter.getByRole('button', { name: 'Save' }).click()
+  await expect(starter.getByText('Enter the usual amount (a rough figure is fine).')).toBeVisible()
+  await starter.getByLabel('Electricity amount').fill('2400')
+  await starter.getByLabel('Electricity amount').press('Enter')
+  await expect(starter.getByText('2 bills added')).toBeVisible()
+
+  await starter.getByRole('button', { name: 'Show more bills' }).click()
+  await expect(starter.getByRole('button', { name: 'Add Loan EMI' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Done' }).click()
+  await skipTour(page)
+  await expect(starter).toHaveCount(0)
+  await openPage(page, 'Bills & Payments')
+  await expect(page.getByRole('link', { name: 'Rent' }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Electricity' }).first()).toBeVisible()
+})
+
+test('the starter card can be skipped, and the detailed form still works', async ({ page }) => {
+  await newLogin(page)
+  await page.getByRole('button', { name: 'Skip for now' }).click()
   await skipTour(page)
   await expect(page.getByText('Add your regular bills')).toBeVisible()
   await expect(page.getByText(/0 of 3 done/)).toBeVisible()
