@@ -59,7 +59,7 @@ public class ReminderFactory : ApiFactory
             s.RemoveAll<IEmailSender>();
             s.AddSingleton<IEmailSender>(Email);
             s.RemoveAll<ReminderOptions>();
-            s.AddSingleton(new ReminderOptions { JobKey = JobKey, AppUrl = "https://app.example" });
+            s.AddSingleton(new ReminderOptions { JobKey = JobKey, AppUrl = "https://app.example", CheckEveryMinutes = 0 });
         });
     }
 }

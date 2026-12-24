@@ -8,7 +8,7 @@ namespace LifeMaintenance.Api.Reminders;
 public record ReminderRun(int Households, int Pushes, int Emails);
 
 /// <summary>
-/// Sends the day's reminders. A scheduler calls it every 15 minutes; each person gets their phone
+/// Sends the day's reminders. The API's own timer runs it every 5 minutes (and a scheduler can call it too); each person gets their phone
 /// reminders and email once a day, after their reminder time in the household's time zone.
 /// What was sent is logged, so running it again (or twice at once) never repeats a reminder.
 /// </summary>
@@ -16,7 +16,17 @@ public class ReminderJob(IServiceScopeFactory scopes, TimeProvider time, IPushSe
 {
     public static readonly TimeOnly DefaultTime = new(9, 0);
 
+    // The in-app timer and the scheduler endpoint can fire together; one run at a time keeps a reminder from going twice.
+    readonly SemaphoreSlim _one = new(1, 1);
+
     public async Task<ReminderRun> RunAsync(CancellationToken ct)
+    {
+        await _one.WaitAsync(ct);
+        try { return await RunAllAsync(ct); }
+        finally { _one.Release(); }
+    }
+
+    async Task<ReminderRun> RunAllAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
         List<(Guid Id, string Email)> accounts;

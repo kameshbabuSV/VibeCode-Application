@@ -15,7 +15,7 @@ test('a bill can notify at its own time, or go back to each person’s usual tim
   await expect(time).toHaveValue('09:00')
   await expect(dialog.getByText('Your usual time. Everyone gets this bill with their own reminders.')).toBeVisible()
   await time.fill('07:30')
-  await expect(dialog.getByText('Everyone who gets this bill hears about it at 07:30, within 15 minutes.')).toBeVisible()
+  await expect(dialog.getByText('Everyone who gets this bill hears about it at 07:30, within 5 minutes.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByText('Notifies everyone at 07:30.')).toBeVisible()
 
