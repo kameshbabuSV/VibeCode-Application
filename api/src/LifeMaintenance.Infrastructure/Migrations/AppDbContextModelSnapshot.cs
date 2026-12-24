@@ -810,9 +810,17 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("email");
 
+                    b.Property<string>("EmailDigest")
+                        .HasColumnType("text")
+                        .HasColumnName("email_digest");
+
                     b.Property<int>("FailedPinAttempts")
                         .HasColumnType("integer")
                         .HasColumnName("failed_pin_attempts");
+
+                    b.Property<bool>("HideNotificationAmounts")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hide_notification_amounts");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -838,6 +846,11 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("relationship");
 
+                    b.Property<string>("ReminderTime")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reminder_time");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasColumnType("text")
@@ -861,6 +874,97 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasName("pk_profiles");
 
                     b.ToTable("profiles", (string)null);
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.PushDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("auth");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("endpoint");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("p256dh");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("profile_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_push_devices");
+
+                    b.HasIndex("Endpoint")
+                        .IsUnique()
+                        .HasDatabaseName("ix_push_devices_endpoint");
+
+                    b.HasIndex("AccountId", "ProfileId")
+                        .HasDatabaseName("ix_push_devices_account_id_profile_id");
+
+                    b.ToTable("push_devices", (string)null);
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.ReminderLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("profile_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_reminder_logs");
+
+                    b.HasIndex("AccountId", "ProfileId", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_reminder_logs_account_id_profile_id_key");
+
+                    b.ToTable("reminder_logs", (string)null);
                 });
 
             modelBuilder.Entity("LifeMaintenance.Core.Entities.ReminderResolution", b =>
@@ -1646,6 +1750,26 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_profiles_accounts_account_id");
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.PushDevice", b =>
+                {
+                    b.HasOne("LifeMaintenance.Core.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_push_devices_accounts_account_id");
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.ReminderLog", b =>
+                {
+                    b.HasOne("LifeMaintenance.Core.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_reminder_logs_accounts_account_id");
                 });
 
             modelBuilder.Entity("LifeMaintenance.Core.Entities.ReminderResolution", b =>

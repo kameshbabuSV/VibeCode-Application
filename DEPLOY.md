@@ -65,7 +65,31 @@ The free API instance sleeps after 15 minutes without traffic, and the first req
 
 Using a custom domain later changes the address the APK is tied to, so rebuild the APK if you move.
 
-## 4. Smoke test
+## 4. Reminders (phone notifications and email)
+
+The API sends each person's reminders once a day after their reminder time. A GitHub Action
+(`.github/workflows/reminders.yml`) calls it every 15 minutes, which also wakes the sleeping free API.
+
+1. **Push keys.** On your computer, in `api/src/LifeMaintenance.Api`, run `dotnet run -- --generate-vapid-keys`.
+   It prints two lines. Add them in Render → **livsync-api** → Environment as `Reminders__PushPublicKey` and
+   `Reminders__PushPrivateKey`. Make them once and keep them: new keys mean everyone turns notifications on again.
+2. **Job key.** Make a long random value (for example a password manager's 32-character password).
+   Add it in Render as `Reminders__JobKey`.
+3. **Scheduler.** GitHub → the repository → Settings → Secrets and variables → Actions → **New repository secret**:
+   - `REMINDERS_API_URL` = the API's address, e.g. `https://livsync-api.onrender.com`
+   - `REMINDERS_JOB_KEY` = the same job key as step 2
+
+   Then Actions → **Send reminders** → **Run workflow** once to check it succeeds. Scheduled runs start
+   once the workflow is on `main` (GitHub can run them a few minutes late).
+4. **Email (optional, after Resend is set up).** In Render add `Reminders__ResendApiKey` (a Resend key with
+   sending access) and `Reminders__EmailFrom`, e.g. `KleanAspect <reminders@send.kleanaspect.app>`.
+   Without them, phone notifications still work.
+5. `Reminders__AppUrl` is the web address used in notification and email links (set in render.yaml).
+
+Each person turns notifications on in **Settings → Your reminders** on each phone or computer. On iPhone,
+the app must be added to the Home Screen first (iOS 16.4 or later).
+
+## 5. Smoke test
 
 - Sign up a new account on a phone, get the code by email, and create two profiles with PINs.
 - Add a bill on the phone, then check it appears on the web after a refresh; the same the other way round.

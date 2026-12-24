@@ -1,11 +1,21 @@
 using LifeMaintenance.Core;
 using LifeMaintenance.Api.Auth;
 using LifeMaintenance.Api.Endpoints;
+using LifeMaintenance.Api.Reminders;
 using LifeMaintenance.Api.Storage;
 using LifeMaintenance.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
+
+// One-off: make the key pair for phone notifications. Run once, keep the output in user-secrets / Render.
+if (args.Contains("--generate-vapid-keys"))
+{
+    var keys = WebPush.VapidHelper.GenerateVapidKeys();
+    Console.WriteLine($"Reminders__PushPublicKey={keys.PublicKey}");
+    Console.WriteLine($"Reminders__PushPrivateKey={keys.PrivateKey}");
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -43,6 +53,13 @@ builder.Services.AddSupabaseAuth(builder.Configuration);
 builder.Services.AddSingleton(builder.Configuration.GetSection("Supabase").Get<SupabaseOptions>() ?? new SupabaseOptions());
 builder.Services.AddHttpClient<ReceiptStorage>();
 builder.Services.AddHttpClient<SupabaseAdmin>();
+
+// Reminders: phone notifications (Web Push) and email (Resend), sent by a job the scheduler calls.
+builder.Services.AddSingleton(builder.Configuration.GetSection("Reminders").Get<ReminderOptions>() ?? new ReminderOptions());
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IPushSender, WebPushSender>();
+builder.Services.AddHttpClient<IEmailSender, ResendEmailSender>();
+builder.Services.AddSingleton<ReminderJob>();
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.Converters.Add(new EnumTextJsonConverterFactory());
@@ -102,6 +119,7 @@ app.MapProfileEndpoints();
 app.MapDataEndpoints();
 app.MapReceiptEndpoints();
 app.MapAccountEndpoints();
+app.MapReminderEndpoints();
 
 app.Run();
 

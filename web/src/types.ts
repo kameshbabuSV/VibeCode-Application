@@ -27,6 +27,13 @@ export interface User {
   role?: ProfileRole
   /** Where other members can pay this person back (Settle up's "Pay via UPI"). */
   upiId?: string
+  /** When this person's daily reminders go out, "HH:mm" in the household's time zone (absent: 09:00). */
+  reminderTime?: string
+  /** Leave amounts out of phone notifications (they show on the lock screen). */
+  hideNotificationAmounts?: boolean
+  /** This person's reminder email (absent: the household default). */
+  emailDigest?: 'off' | 'daily' | 'weekly'
+
   /** False for profiles from before PINs (their owner sets one when they next open it). */
   hasPin?: boolean
   /** Demo sign-in only: the PIN's hash, kept in this browser. Real logins keep PINs on the server. */

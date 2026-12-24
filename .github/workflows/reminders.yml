@@ -1,0 +1,28 @@
+# Sends due reminders: calls the API's reminder job every 15 minutes. The job decides who is due
+# (each person's reminder time, in the household's time zone) and never sends the same reminder twice.
+# Needs two repository secrets: REMINDERS_API_URL (e.g. https://livsync-api.onrender.com) and
+# REMINDERS_JOB_KEY (the same value as the API's Reminders__JobKey).
+name: Send reminders
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Run the reminder job
+        env:
+          API_URL: ${{ secrets.REMINDERS_API_URL }}
+          JOB_KEY: ${{ secrets.REMINDERS_JOB_KEY }}
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$JOB_KEY" ]; then
+            echo "REMINDERS_API_URL or REMINDERS_JOB_KEY is not set; nothing to do."
+            exit 0
+          fi
+          # The free API sleeps; the first call wakes it (about a minute), so retry.
+          curl --fail --silent --show-error --max-time 120 --retry 4 --retry-delay 20 --retry-all-errors \
+            -X POST -H "X-Job-Key: $JOB_KEY" "$API_URL/api/jobs/reminders"

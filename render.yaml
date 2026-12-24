@@ -28,6 +28,21 @@ services:
       # The web app's address, e.g. https://livsync-web.onrender.com (comma-separate several).
       - key: Cors__Origins
         sync: false
+      # Reminders (see DEPLOY.md → Reminders). Push keys: dotnet run -- --generate-vapid-keys
+      - key: Reminders__AppUrl
+        value: https://livsync-web.onrender.com
+      - key: Reminders__PushPublicKey
+        sync: false
+      - key: Reminders__PushPrivateKey
+        sync: false
+      # The secret the scheduler (GitHub Actions) sends to run the reminder job.
+      - key: Reminders__JobKey
+        sync: false
+      # Optional until the domain is verified in Resend: reminder emails.
+      - key: Reminders__ResendApiKey
+        sync: false
+      - key: Reminders__EmailFrom
+        sync: false
 
   - type: web
     name: livsync-web
