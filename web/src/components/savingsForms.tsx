@@ -162,7 +162,7 @@ export function GoalFormModal({
               <Input value={folio} onChange={(e) => setFolio(e.target.value)} />
             </Field>
             <div className="sm:col-span-2">
-              <Toggle checked={autoDebit} onChange={setAutoDebit} label="Auto-debit (mandate set up)" description="You’ll be reminded to keep the amount in your account instead of to invest it." />
+              <Toggle checked={autoDebit} onChange={setAutoDebit} label="Auto-debit (mandate set up)" description="Each instalment is recorded automatically on its debit date, and you’re reminded to keep the amount in your account." />
             </div>
           </>
         )}

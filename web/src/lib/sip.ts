@@ -47,6 +47,9 @@ export function scheduleText(g: SavingsGoal, amount: string): string {
   }
 }
 
+/** A scheduled instalment (by hand or automatic) — not a top-up or a withdrawal. */
+export const isInstalment = (t: SavingsTransaction, g: SavingsGoal) => t.goalId === g.id && t.type === 'contribution' && t.source !== 'top-up'
+
 /** The k-th instalment for the step-based schedules (weekly, fortnightly, quarterly). */
 function nth(g: SavingsGoal, k: number): ISODate {
   const s = scheduleStart(g)
@@ -98,7 +101,7 @@ export interface InstalmentSlot {
 
 function slotAt(g: SavingsGoal, txs: SavingsTransaction[], at: ISODate, which: 0 | 1): InstalmentSlot | null {
   const f = frequencyOf(g)
-  const contributions = txs.filter((t) => t.goalId === g.id && t.type === 'contribution')
+  const contributions = txs.filter((t) => isInstalment(t, g))
   const finish = (key: ISODate, dueDate: ISODate, from: ISODate, to: ISODate, count: number): InstalmentSlot => {
     const inside = contributions.filter((t) => t.date >= from && t.date <= to)
     const amount = g.plannedMonthly * count
@@ -156,7 +159,7 @@ export function nextInstalment(g: SavingsGoal, txs: SavingsTransaction[], today:
 /** Instalments that fell due after the last recorded one, up to today — for "record them all". */
 export function missedInstalments(g: SavingsGoal, txs: SavingsTransaction[], today: ISODate): ISODate[] {
   const last = txs
-    .filter((t) => t.goalId === g.id && t.type === 'contribution')
+    .filter((t) => isInstalment(t, g))
     .map((t) => t.date)
     .sort()
     .at(-1)
@@ -166,3 +169,30 @@ export function missedInstalments(g: SavingsGoal, txs: SavingsTransaction[], tod
 
 /** "3 Feb" for one date, "3 Feb – 21 Feb" for a range. */
 export const dateRange = (dates: ISODate[]) => (dates.length <= 1 ? dates.map(formatDate).join('') : `${formatDate(dates[0])} – ${formatDate(dates.at(-1)!)}`)
+
+/** The days an instalment due on d covers: its month, its day (daily), or the days nearer to it than to its neighbours. */
+function windowOf(g: SavingsGoal, d: ISODate): [ISODate, ISODate] {
+  const f = frequencyOf(g)
+  if (f === 'monthly') return [startOfMonth(d), addDays(addMonths(startOfMonth(d), 1), -1)]
+  if (f === 'daily') return [d, d]
+  const gap = f === 'weekly' ? 7 : f === 'fortnightly' ? 14 : diffDays(d, addMonths(d, 3))
+  return [addDays(d, -Math.floor(gap / 2)), addDays(d, Math.ceil(gap / 2) - 1)]
+}
+
+export const autoInstalmentId = (goalId: string, date: ISODate) => `t_auto_${goalId}_${date}`
+
+/**
+ * Instalments an auto-debit SIP should record by itself: those due after `recordedThrough` (or today, for a SIP
+ * that has none yet) up to today, skipping any already entered by hand. Ids are fixed per date, so two devices
+ * recording at once write the same entries.
+ */
+export function autoInstalments(g: SavingsGoal, txs: SavingsTransaction[], today: ISODate): ISODate[] {
+  if (g.kind !== 'sip' || !g.autoDebit || g.status !== 'active' || !(g.plannedMonthly > 0)) return []
+  const from = g.recordedThrough ? addDays(g.recordedThrough, 1) : today
+  if (from > today) return []
+  const mine = txs.filter((t) => isInstalment(t, g))
+  return instalmentDates(g, from, today, 400).filter((d) => {
+    const [a, b] = windowOf(g, d)
+    return !mine.some((t) => t.date >= a && t.date <= b) && !txs.some((t) => t.id === autoInstalmentId(g.id, d))
+  })
+}

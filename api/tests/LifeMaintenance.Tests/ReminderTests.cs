@@ -194,6 +194,28 @@ public class ReminderTests : IClassFixture<ReminderFactory>
     }
 
     [Fact]
+    public async Task A_passed_auto_debit_is_not_chased_as_overdue_and_entries_keep_their_source()
+    {
+        var user = Guid.NewGuid();
+        var admin = await _api.Owner(user);
+        // Monthly on the 3rd: one day overdue on Monday 4 Jan (a follow-up day), nothing recorded yet.
+        await Sync(admin, """
+        { "savingsGoals": { "upsert": [ { "id": "g_auto", "name": "Index", "kind": "sip", "targetAmount": 0, "plannedMonthly": 1000, "contributionDay": 3,
+            "status": "active", "createdOn": "2026-11-01", "createdByUserId": "u_k", "ownerUserId": "u_k", "responsibleUserId": "u_k", "isPrivate": false,
+            "autoDebit": true, "recordedThrough": "2026-12-31" } ] },
+          "savingsTransactions": { "upsert": [ { "id": "t_top", "goalId": "g_auto", "type": "contribution", "amount": 3000, "date": "2026-12-20", "byUserId": "u_k", "source": "top-up" } ] } }
+        """);
+        var data = await admin.GetStringAsync("/api/data");
+        Assert.Contains("\"source\":\"top-up\"", data);
+        Assert.Contains("\"recordedThrough\":\"2026-12-31\"", data);
+        var phone = await Device(admin);
+
+        _api.Clock.Now = MondayMorning;
+        await Run();
+        Assert.Empty(To(phone));
+    }
+
+    [Fact]
     public async Task The_weekly_email_goes_to_the_admin_on_Mondays_and_lists_what_is_due()
     {
         var user = Guid.NewGuid();

@@ -15,7 +15,7 @@ import type {
 import { addDays, diffDays, formatDate } from './dates'
 import { billCategoryLabel, documentTypeLabel, householdDocumentKindLabel, money, subscriptionCategoryLabel } from './format'
 import { datesBetween, monthlyEquivalent } from './recurrence'
-import { frequencyOf, instalmentSlots, monthlyEquivalent as goalMonthly } from './sip'
+import { frequencyOf, instalmentSlots, isInstalment, monthlyEquivalent as goalMonthly } from './sip'
 
 // ---------------------------------------------------------------------------
 // Bills & occurrences
@@ -371,7 +371,7 @@ export function sipSummary(goal: SavingsGoal, txs: SavingsTransaction[]): SipSum
     value,
     gain,
     gainPercent: invested > 0 ? (gain / invested) * 100 : 0,
-    instalments: txs.filter((t) => t.goalId === goal.id && t.type === 'contribution').length,
+    instalments: txs.filter((t) => isInstalment(t, goal)).length,
     hasValue: goal.currentValue !== undefined,
   }
 }

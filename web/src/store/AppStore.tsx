@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createEmptyData, createMockData } from '../data/mock'
-import { todayISO } from '../lib/dates'
+import { addDays, todayISO } from '../lib/dates'
+import { autoInstalmentId, autoInstalments } from '../lib/sip'
 import { newId } from '../lib/format'
 import { timezoneForCurrency } from '../lib/locale'
 import { nextRenewal } from '../lib/recurrence'
@@ -212,6 +213,8 @@ interface Store {
   deleteMerchantMapping(id: Id): void
   /** Records a contribution or withdrawal. A goal that reaches its target is marked completed. */
   addSavingsTransaction(tx: Omit<SavingsTransaction, 'id'>): void
+  /** Removes one entry, e.g. an automatic instalment whose debit failed. */
+  deleteSavingsTransaction(id: Id): void
   /** Creates or edits a goal. `initialSaved` (new goals only) is recorded as an opening contribution. */
   saveSavingsGoal(input: SavingsGoalInput, id?: Id, initialSaved?: number): Id
   /** Records a SIP's latest market value. */
@@ -609,8 +612,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const goalId = id ?? newId('g')
       setRaw((s) => {
         const existing = s.savingsGoals.find((g) => g.id === goalId)
-        if (existing) return { ...s, savingsGoals: s.savingsGoals.map((g) => (g.id === goalId ? own({ ...existing, ...input }, existing, s.currentUserId) : g)) }
-        const goal: SavingsGoal = own({ ...input, id: goalId, status: 'active', createdOn: today, createdByUserId: s.currentUserId }, undefined, s.currentUserId)
+        // Auto-debit SIPs record instalments by themselves from the day they're added (or auto-debit is switched on).
+        const fromToday = input.kind === 'sip' && input.autoDebit && (!existing || !existing.autoDebit) ? { recordedThrough: addDays(today, -1) } : {}
+        if (existing) return { ...s, savingsGoals: s.savingsGoals.map((g) => (g.id === goalId ? own({ ...existing, ...input, ...fromToday }, existing, s.currentUserId) : g)) }
+        const goal: SavingsGoal = own({ ...input, ...fromToday, id: goalId, status: 'active', createdOn: today, createdByUserId: s.currentUserId }, undefined, s.currentUserId)
         const opening: SavingsTransaction[] = initialSaved
           ? [{ id: newId('t'), goalId, type: 'contribution', amount: initialSaved, date: today, byUserId: s.currentUserId, note: 'Already saved when the goal was created' }]
           : []
@@ -661,8 +666,39 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [setRaw])
 
   const setGoalStatus = useCallback((id: Id, status: SavingsGoalStatus) => {
-    setRaw((s) => ({ ...s, savingsGoals: s.savingsGoals.map((g) => (g.id === id ? { ...g, status } : g)) }))
+    // Restarting a SIP doesn't back-fill the instalments of the days it was paused or stopped.
+    setRaw((s) => ({
+      ...s,
+      savingsGoals: s.savingsGoals.map((g) => (g.id !== id ? g : status === 'active' && g.status !== 'active' ? { ...g, status, recordedThrough: addDays(today, -1) } : { ...g, status })),
+    }))
+  }, [setRaw, today])
+
+  const deleteSavingsTransaction = useCallback((id: Id) => {
+    setRaw((s) => ({ ...s, savingsTransactions: s.savingsTransactions.filter((t) => t.id !== id) }))
   }, [setRaw])
+
+  // Auto-debit SIPs: record each instalment on its debit date. Runs for the SIPs this profile can see,
+  // once the data is here (after the first server load for real sign-ins).
+  const synced = !remote || syncState.status === 'synced'
+  useEffect(() => {
+    if (!raw || !synced) return
+    const due = raw.savingsGoals
+      .filter((g) => !g.isPrivate || g.ownerUserId === profileId)
+      .map((g) => ({ g, dates: autoInstalments(g, raw.savingsTransactions, today) }))
+      .filter((x) => x.dates.length)
+    if (!due.length) return
+    setRaw((s) => {
+      const add: SavingsTransaction[] = due.flatMap(({ g, dates }) =>
+        dates.map((date) => ({ id: autoInstalmentId(g.id, date), goalId: g.id, type: 'contribution' as const, amount: g.plannedMonthly, date, byUserId: g.responsibleUserId, source: 'auto' as const })),
+      )
+      const ids = new Set(due.map((x) => x.g.id))
+      return {
+        ...s,
+        savingsTransactions: [...s.savingsTransactions.filter((t) => !add.some((a) => a.id === t.id)), ...add],
+        savingsGoals: s.savingsGoals.map((g) => (ids.has(g.id) ? { ...g, recordedThrough: today } : g)),
+      }
+    })
+  }, [raw, synced, today, profileId, setRaw])
 
   const resolveReminder = useCallback((id: string, resolution: ReminderResolution | null) => {
     setRaw((s) => {
@@ -1111,6 +1147,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     updateMerchantMapping,
     deleteMerchantMapping,
     addSavingsTransaction,
+    deleteSavingsTransaction,
     saveSavingsGoal,
     updateSipValue,
     saveVehicle,

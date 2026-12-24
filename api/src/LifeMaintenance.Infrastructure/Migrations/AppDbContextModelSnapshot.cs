@@ -1058,6 +1058,10 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("planned_monthly");
 
+                    b.Property<DateOnly?>("RecordedThrough")
+                        .HasColumnType("date")
+                        .HasColumnName("recorded_through");
+
                     b.Property<string>("ResponsibleUserId")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -1128,6 +1132,10 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("note");
+
+                    b.Property<string>("Source")
+                        .HasColumnType("text")
+                        .HasColumnName("source");
 
                     b.Property<string>("Type")
                         .IsRequired()

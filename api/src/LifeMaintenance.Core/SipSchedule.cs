@@ -30,7 +30,8 @@ public static class SipSchedule
     /// <summary>The current instalment, and the next one once the current is done.</summary>
     public static List<InstalmentSlot> Slots(SavingsGoal g, IEnumerable<SavingsTransaction> txs, DateOnly today)
     {
-        var contributions = txs.Where(t => t.GoalId == g.Id && t.Type == SavingsTransactionType.Contribution).ToList();
+        // Top-ups are extra money, not the scheduled instalment.
+        var contributions = txs.Where(t => t.GoalId == g.Id && t.Type == SavingsTransactionType.Contribution && t.Source != SavingsEntrySource.TopUp).ToList();
         var cur = SlotAt(g, contributions, today, 0);
         if (cur is null) return [];
         if (!cur.Done) return [cur];

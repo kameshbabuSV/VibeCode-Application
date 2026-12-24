@@ -763,13 +763,15 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
   // A SIP can be redeemed up to its current market value, which may be above what was invested.
   const available = sip ? Math.max(saved, goal.currentValue ?? 0) : saved
   const [by, setBy] = useState<Id>(goal.responsibleUserId)
-  const [type, setType] = useState<'contribution' | 'withdrawal'>('contribution')
-  const [amount, setAmount] = useState<number | ''>(goal.plannedMonthly)
+  // Auto-debit SIPs record their instalments by themselves, so a manual entry there is usually extra money.
+  const auto = sip && !!goal.autoDebit && goal.status === 'active'
+  const [type, setType] = useState<'contribution' | 'top-up' | 'withdrawal'>(auto ? 'top-up' : 'contribution')
+  const [amount, setAmount] = useState<number | ''>(auto ? '' : goal.plannedMonthly)
   const [date, setDate] = useState<ISODate>(today)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   // Instalments that fell due since the last one recorded, so a daily or weekly SIP isn't logged one by one.
-  const missed = sip && goal.status === 'active' ? missedInstalments(goal, raw.savingsTransactions, today) : []
+  const missed = sip && goal.status === 'active' && !goal.autoDebit ? missedInstalments(goal, raw.savingsTransactions, today) : []
   const recordMissed = () => {
     for (const d of missed) addSavingsTransaction({ goalId: goal.id, type: 'contribution', amount: goal.plannedMonthly, date: d, byUserId: by })
     onClose()
@@ -778,7 +780,15 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
     if (amount === '' || amount <= 0) return setError('Enter an amount.')
     if (type === 'withdrawal' && amount > available)
       return setError(sip ? `You can redeem at most ${money(available)}, the current value.` : `You can withdraw at most ${money(saved)} — that’s all that’s been saved.`)
-    addSavingsTransaction({ goalId: goal.id, type, amount, date, note: note.trim() || undefined, byUserId: by })
+    addSavingsTransaction({
+      goalId: goal.id,
+      type: type === 'withdrawal' ? 'withdrawal' : 'contribution',
+      amount,
+      date,
+      note: note.trim() || undefined,
+      byUserId: by,
+      ...(type === 'top-up' ? { source: 'top-up' as const } : {}),
+    })
     onClose()
   }
   return (
@@ -792,7 +802,7 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit}>{type === 'contribution' ? (sip ? 'Add instalment' : 'Add contribution') : sip ? 'Record redemption' : 'Record withdrawal'}</Button>
+          <Button onClick={submit}>{type === 'top-up' ? 'Add top-up' : type === 'contribution' ? (sip ? 'Add instalment' : 'Add contribution') : sip ? 'Record redemption' : 'Record withdrawal'}</Button>
         </>
       }
     >
@@ -808,7 +818,15 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
       )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Type">
-          <Select value={type} onChange={(e) => setType(e.target.value as 'contribution' | 'withdrawal')}>
+          <Select
+            value={type}
+            onChange={(e) => {
+              const next = e.target.value as 'contribution' | 'top-up' | 'withdrawal'
+              setType(next)
+              if (next === 'contribution' && amount === '') setAmount(goal.plannedMonthly)
+            }}
+          >
+            {sip && <option value="top-up">Extra investment (top-up)</option>}
             <option value="contribution">{sip ? 'Instalment' : 'Contribution'}</option>
             <option value="withdrawal">{sip ? 'Redemption' : 'Withdrawal'}</option>
           </Select>
@@ -834,6 +852,9 @@ function ContributionForm({ goal, onClose }: { goal: SavingsGoal; onClose: () =>
           </Field>
         )}
       </div>
+      {auto && (
+        <p className="mt-3 text-xs text-slate-500">Instalments are recorded automatically on each debit date. Use this for extra money you put in, or to log an instalment yourself.</p>
+      )}
       <p className="mt-3 text-xs text-slate-500">
         {sip
           ? `Invested so far: ${money(saved)}${goal.currentValue !== undefined ? ` · current value ${money(goal.currentValue)}` : ''}`

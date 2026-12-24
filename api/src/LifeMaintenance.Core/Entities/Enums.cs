@@ -26,6 +26,7 @@ public enum SavingsGoalStatus { Active, Paused, Completed }
 public enum SavingsGoalKind { Sip, Emergency, Vehicle, House, Vacation, Education, Gadget, Custom }
 public enum SipFrequency { Daily, Weekly, Fortnightly, Monthly, Quarterly }
 public enum SavingsTransactionType { Contribution, Withdrawal }
+public enum SavingsEntrySource { Auto, TopUp }
 public enum ReminderResolutionKind { Completed, Dismissed }
 public enum DashboardScope { Mine, All }
 public enum EmailDigest { Off, Daily, Weekly }

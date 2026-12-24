@@ -228,6 +228,8 @@ public class SavingsGoal : OwnedItem
     public SipFrequency? Frequency { get; set; }
     /// <summary>First instalment; null means CreatedOn.</summary>
     public DateOnly? StartDate { get; set; }
+    /// <summary>Auto-debit SIPs: instalments up to this date were recorded automatically by the app.</summary>
+    public DateOnly? RecordedThrough { get; set; }
     public decimal? CurrentValue { get; set; }
     public DateOnly? ValueUpdatedOn { get; set; }
 }
@@ -240,6 +242,8 @@ public class SavingsTransaction : Record
     public DateOnly Date { get; set; }
     public string ByUserId { get; set; } = "";
     public string? Note { get; set; }
+    /// <summary>Auto: recorded by itself for an auto-debit SIP. TopUp: extra money, not the scheduled instalment. Null: entered by hand.</summary>
+    public SavingsEntrySource? Source { get; set; }
 }
 
 public class CustomReminder : Record, IPrivatable
