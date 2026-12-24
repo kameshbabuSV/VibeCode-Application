@@ -90,6 +90,9 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
   const [responsible, setResponsible] = useState<Id>(bill?.responsibleUserId ?? raw.currentUserId)
   const [isPrivate, setIsPrivate] = useState(!!bill?.isPrivate)
   const [reminders, setReminders] = useState<number[]>(bill?.reminderDaysBefore ?? raw.settings.defaultReminderDays)
+  // A bill can notify at its own time; otherwise everyone hears at their own reminder time.
+  const myTime = raw.users.find((u) => u.id === raw.currentUserId)?.reminderTime ?? '09:00'
+  const [time, setTime] = useState(bill?.reminderTime ?? myTime)
   const [priority, setPriority] = useState<Priority>(bill?.priority ?? 'normal')
   const [notes, setNotes] = useState(bill?.notes ?? '')
   const [payeeUpi, setPayeeUpi] = useState(bill?.payeeUpiId ?? '')
@@ -128,6 +131,8 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
         recurrence: { frequency, startDate, intervalDays: frequency === 'custom' ? Number(intervalDays) : undefined },
         paymentMethod: method || undefined,
         reminderDaysBefore: reminders,
+        // Unchanged keeps what was there; set to your usual time means "each person's own time".
+        reminderTime: time === (bill?.reminderTime ?? myTime) ? bill?.reminderTime : time === myTime ? undefined : time,
         priority,
         notes: notes.trim() || undefined,
         status: bill?.status ?? 'active',
@@ -296,6 +301,23 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
 
         <Field label="Remind me" className="sm:col-span-2">
           <ReminderDaysPicker value={reminders} onChange={setReminders} />
+        </Field>
+        <Field
+          label="Notification time"
+          hint={
+            time === myTime
+              ? 'Your usual time. Everyone gets this bill with their own reminders.'
+              : `Everyone who gets this bill hears about it at ${time}, within 15 minutes.`
+          }
+        >
+          <div className="flex items-center gap-2">
+            <Input type="time" step={900} value={time} onChange={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && setTime(e.target.value)} />
+            {time !== myTime && (
+              <Button variant="ghost" size="sm" onClick={() => setTime(myTime)}>
+                Use my usual time
+              </Button>
+            )}
+          </div>
         </Field>
         <Field label="Notes (optional)" className="sm:col-span-2">
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Account number, landlord details, anything useful" />

@@ -33,6 +33,8 @@ public class Bill : OwnedItem
     public int[] ReminderDaysBefore { get; set; } = [];
     public Priority Priority { get; set; } = Priority.Normal;
     public string? Notes { get; set; }
+    /// <summary>"HH:mm" in the household's time zone. Null: each person's own reminder time.</summary>
+    public string? ReminderTime { get; set; }
     public BillStatus Status { get; set; } = BillStatus.Active;
     public DateOnly CreatedOn { get; set; }
     /// <summary>Optional: the payee's UPI ID, so "Pay" can open a UPI app with the amount filled in.</summary>

@@ -32,9 +32,10 @@ public class HouseholdData
 /// <param name="Name">What it is: "Electricity", "Netflix", "Car insurance".</param>
 /// <param name="Verb">"due", "renews", "expires"… used as "Netflix renews tomorrow".</param>
 /// <param name="PrivateTo">Set when only one profile may see it.</param>
+/// <param name="At">Its own notification time (a bill's), instead of each person's reminder time.</param>
 public record DueThing(
     string Id, string Module, string Name, string Verb, decimal? Amount, DateOnly DueDate, string Href,
-    string? ResponsibleUserId, string? PrivateTo, int[] ReminderDays, bool Done);
+    string? ResponsibleUserId, string? PrivateTo, int[] ReminderDays, bool Done, TimeOnly? At = null);
 
 /// <summary>A reminder that fires today. <see cref="Days"/>: days until due (negative when overdue).</summary>
 public record Firing(DueThing Thing, int Days);
@@ -63,7 +64,8 @@ public static class ReminderPlanner
             if (o.DueDate > horizon || o.DueDate < today.AddDays(-60)) continue;
             var remaining = Math.Max(o.AmountDue - paid.GetValueOrDefault(o.Id), 0);
             list.Add(new($"bill:{o.Id}", "bills", bill.Name, "due", remaining > 0 ? remaining : o.AmountDue, o.DueDate, $"/bills/{bill.Id}",
-                bill.ResponsibleUserId, Private(bill), bill.ReminderDaysBefore, remaining == 0));
+                bill.ResponsibleUserId, Private(bill), bill.ReminderDaysBefore, remaining == 0,
+                TimeOnly.TryParse(bill.ReminderTime, out var at) ? at : null));
         }
 
         foreach (var s in d.Subscriptions.Where(s => s.Status == SubscriptionStatus.Active))

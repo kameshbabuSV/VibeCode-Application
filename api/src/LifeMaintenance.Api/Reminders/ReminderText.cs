@@ -57,11 +57,12 @@ public class ReminderText(HouseholdData data, string profileId, string appUrl)
     }
 
     /// <summary>One notification for the day: the single item in full, or a short list.</summary>
-    public PushMessage? Push(List<Firing> firing, List<OpenBalance> nudges, bool amounts, DateOnly today)
+    /// <param name="slot">Set for a bill's own notification time, so it doesn't replace the day's main notification.</param>
+    public PushMessage? Push(List<Firing> firing, List<OpenBalance> nudges, bool amounts, DateOnly today, TimeOnly? slot = null)
     {
         var count = firing.Count + nudges.Count;
         if (count == 0) return null;
-        var tag = $"reminders-{today:yyyy-MM-dd}";
+        var tag = slot is { } t ? $"reminders-{today:yyyy-MM-dd}-{t:HHmm}" : $"reminders-{today:yyyy-MM-dd}";
         if (firing.Count == 1 && nudges.Count == 0)
         {
             var f = firing[0];

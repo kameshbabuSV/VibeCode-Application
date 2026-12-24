@@ -127,6 +127,8 @@ export interface Bill extends Ownership {
   paymentMethod?: PaymentMethod
   reminderDaysBefore: number[]
   priority: Priority
+  /** "HH:mm": this bill's own notification time for everyone. Missing: each person's reminder time (Settings). */
+  reminderTime?: string
   notes?: string
   status: BillStatus
   createdOn: ISODate

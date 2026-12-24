@@ -64,12 +64,12 @@ public class ReminderJob(IServiceScopeFactory scopes, TimeProvider time, IPushSe
         var clock = TimeOnly.FromDateTime(local.DateTime);
 
         var profiles = await db.Profiles.AsNoTracking().ToListAsync(ct);
+        // Emails go at each person's own time; a bill with its own time can notify earlier, so pushes look at everyone.
         var due = profiles.Where(p => clock >= ReminderTime(p)).ToList();
-        if (due.Count == 0) return (0, 0);
 
         var runKey = $"run:{today:yyyy-MM-dd}";
         var digestKey = $"digest:{today:yyyy-MM-dd}";
-        var done = (await db.ReminderLogs.Where(l => l.Key == runKey || l.Key == digestKey).Select(l => new { l.ProfileId, l.Key }).ToListAsync(ct))
+        var done = (await db.ReminderLogs.Where(l => l.Key.StartsWith(runKey) || l.Key == digestKey).Select(l => new { l.ProfileId, l.Key }).ToListAsync(ct))
             .Select(l => (l.ProfileId, l.Key)).ToHashSet();
         var devices = await db.PushDevices.ToListAsync(ct);
 
@@ -77,7 +77,7 @@ public class ReminderJob(IServiceScopeFactory scopes, TimeProvider time, IPushSe
         var ids = profiles.Select(p => p.Id).ToHashSet();
         db.PushDevices.RemoveRange(devices.Where(d => !ids.Contains(d.ProfileId)));
 
-        var wantPush = push.Configured && due.Any(p => !done.Contains((p.Id, runKey)) && devices.Any(d => d.ProfileId == p.Id));
+        var wantPush = push.Configured && devices.Any(d => ids.Contains(d.ProfileId));
         var wantEmail = email.Configured && due.Any(p => !done.Contains((p.Id, digestKey)) && DigestDue(p, settings, today) is not null);
         if (!wantPush && !wantEmail)
         {
@@ -90,27 +90,42 @@ public class ReminderJob(IServiceScopeFactory scopes, TimeProvider time, IPushSe
         var nudges = ReminderPlanner.SettleNudges(data, today);
         int pushes = 0, emails = 0;
 
-        foreach (var person in due)
+        foreach (var person in profiles)
         {
             var text = new ReminderText(data, person.Id, options.AppUrl);
             var mine = devices.Where(d => d.ProfileId == person.Id).ToList();
-            if (push.Configured && mine.Count > 0 && !done.Contains((person.Id, runKey)))
+            if (push.Configured && mine.Count > 0)
             {
-                var message = text.Push(
-                    firing.Where(f => ReminderPlanner.CanSee(f.Thing, person.Id)).ToList(),
-                    nudges.Where(b => b.From == person.Id || b.To == person.Id).ToList(),
-                    amounts: !person.HideNotificationAmounts, today);
-                if (message is not null)
+                // One notification per time: the person's own (with Settle up nudges), and one for each bill time that differs.
+                var own = ReminderTime(person);
+                var slots = firing.Where(f => ReminderPlanner.CanSee(f.Thing, person.Id)).GroupBy(f => f.Thing.At ?? own)
+                    .ToDictionary(g => g.Key, g => g.ToList());
+                if (!slots.ContainsKey(own)) slots[own] = [];
+                foreach (var (at, items) in slots.OrderBy(x => x.Key))
                 {
-                    foreach (var device in mine)
+                    var isOwn = at == own;
+                    var key = isOwn ? runKey : $"{runKey}@{at:HH:mm}";
+                    if (clock < at || done.Contains((person.Id, key))) continue;
+                    var message = text.Push(items, isOwn ? nudges.Where(b => b.From == person.Id || b.To == person.Id).ToList() : [],
+                        amounts: !person.HideNotificationAmounts, today, isOwn ? null : at);
+                    if (message is not null)
                     {
-                        var outcome = await push.SendAsync(device, message, ct);
-                        if (outcome == PushOutcome.Sent) pushes++;
-                        else if (outcome == PushOutcome.Gone) db.PushDevices.Remove(device);
+                        foreach (var device in mine.ToList())
+                        {
+                            var outcome = await push.SendAsync(device, message, ct);
+                            if (outcome == PushOutcome.Sent) pushes++;
+                            else if (outcome == PushOutcome.Gone)
+                            {
+                                db.PushDevices.Remove(device);
+                                mine.Remove(device);
+                            }
+                        }
                     }
+                    db.ReminderLogs.Add(new ReminderLog { ProfileId = person.Id, Key = key, At = now });
                 }
-                db.ReminderLogs.Add(new ReminderLog { ProfileId = person.Id, Key = runKey, At = now });
             }
+
+            if (!due.Contains(person)) continue;
 
             if (email.Configured && !done.Contains((person.Id, digestKey)) && DigestDue(person, settings, today) is { } kind)
             {
