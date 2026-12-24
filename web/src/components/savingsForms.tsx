@@ -3,7 +3,8 @@ import { diffDays } from '../lib/dates'
 import { money, savingsKindLabel } from '../lib/format'
 import { goalSaved } from '../lib/selectors'
 import { useStore } from '../store/AppStore'
-import type { Id, ISODate, SavingsGoal, SavingsGoalKind } from '../types'
+import { scheduleText, sipFrequencyLabel, monthlyEquivalent } from '../lib/sip'
+import type { Id, ISODate, SavingsGoal, SavingsGoalKind, SipFrequency } from '../types'
 import { ErrorText, PrivateField, useMembers } from './forms'
 import { Button, Field, Input, Modal, MoneyInput, Select, Toggle } from './ui'
 
@@ -29,6 +30,11 @@ export function GoalFormModal({
   const sip = kind === 'sip'
   const [monthly, setMonthly] = useState<number | ''>(goal?.plannedMonthly ?? '')
   const [day, setDay] = useState<number>(goal?.contributionDay ?? 5)
+  const [frequency, setFrequency] = useState<SipFrequency>(goal?.frequency ?? 'monthly')
+  const [startDate, setStartDate] = useState<ISODate>(goal?.startDate ?? today)
+  // Goals are always monthly; only SIPs choose how often.
+  const freq: SipFrequency = sip ? frequency : 'monthly'
+  const dated = freq !== 'monthly'
   const [targetDate, setTargetDate] = useState<ISODate | ''>(goal?.targetDate ?? '')
   const [initial, setInitial] = useState<number | ''>('')
   const [responsible, setResponsible] = useState<Id>(goal?.responsibleUserId ?? raw.currentUserId)
@@ -43,6 +49,7 @@ export function GoalFormModal({
     if (sip && target !== '' && target < 0) return setError('Target can’t be negative.')
     if (sip && (monthly === '' || monthly <= 0)) return setError('Enter the SIP instalment amount.')
     if (monthly === '' || monthly < 0) return setError('Enter how much you plan to set aside each month (0 is fine).')
+    if (dated && !startDate) return setError('Choose the date of the first instalment.')
     if (targetDate && targetDate <= today) return setError('The target date should be in the future.')
     if (!goal && initial !== '' && initial < 0) return setError('Already-saved amount can’t be negative.')
     const id = saveSavingsGoal(
@@ -51,7 +58,9 @@ export function GoalFormModal({
         kind,
         targetAmount: target === '' ? 0 : target,
         plannedMonthly: monthly,
-        contributionDay: day,
+        contributionDay: dated ? Math.min(Number(startDate.slice(8, 10)), 28) : day,
+        frequency: sip && freq !== 'monthly' ? freq : undefined,
+        startDate: dated ? startDate : undefined,
         targetDate: targetDate || undefined,
         ownerUserId: goal?.ownerUserId ?? raw.currentUserId,
         responsibleUserId: responsible,
@@ -67,13 +76,15 @@ export function GoalFormModal({
 
   // A quick feasibility hint while typing.
   let hint: string | undefined
-  if (target && monthly && target > saved) {
-    const months = Math.ceil((target - saved) / monthly)
-    hint = `At ${money(monthly)} a month you’ll get there in about ${months} month${months === 1 ? '' : 's'}.`
+  const perMonth = monthly === '' ? 0 : monthlyEquivalent({ plannedMonthly: monthly, frequency: freq } as SavingsGoal)
+  if (dated && monthly) hint = `About ${money(Math.round(perMonth))} a month.`
+  if (target && perMonth && target > saved) {
+    const months = Math.ceil((target - saved) / perMonth)
+    hint = `At ${money(Math.round(perMonth))} a month you’ll get there in about ${months} month${months === 1 ? '' : 's'}.`
     if (targetDate) {
       const monthsLeft = Math.max(Math.ceil(diffDays(today, targetDate) / 30.44), 1)
       const needed = Math.ceil((target - saved) / monthsLeft)
-      if (needed > monthly) hint = `To reach it by the target date you’d need about ${money(needed)} a month.`
+      if (needed > perMonth) hint = `To reach it by the target date you’d need about ${money(needed)} a month.`
     }
   }
 
@@ -111,18 +122,35 @@ export function GoalFormModal({
         <Field label="Target date (optional)">
           <Input type="date" value={targetDate} min={today} onChange={(e) => setTargetDate(e.target.value)} />
         </Field>
-        <Field label={sip ? 'SIP amount (monthly)' : 'Planned each month'} hint={hint}>
+        {sip && (
+          <Field label="How often">
+            <Select value={frequency} onChange={(e) => setFrequency(e.target.value as SipFrequency)}>
+              {Object.entries(sipFrequencyLabel).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field label={sip ? (dated ? 'SIP amount (each instalment)' : 'SIP amount (monthly)') : 'Planned each month'} hint={hint}>
           <MoneyInput value={monthly} onChange={setMonthly} />
         </Field>
-        <Field label={sip ? 'SIP date' : 'Contribution day'} hint={sip ? 'The day the instalment is debited each month.' : 'You’ll be reminded on this day each month.'}>
-          <Select value={day} onChange={(e) => setDay(Number(e.target.value))}>
-            {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-              <option key={d} value={d}>
-                Day {d}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {dated ? (
+          <Field label={freq === 'daily' ? 'Starts on' : 'First instalment'} hint={startDate ? `${scheduleText({ frequency: freq, startDate, contributionDay: day } as SavingsGoal, 'Debited')}${freq === 'daily' ? ' (Mon–Fri)' : ''}.` : undefined}>
+            <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          </Field>
+        ) : (
+          <Field label={sip ? 'SIP date' : 'Contribution day'} hint={sip ? 'The day the instalment is debited each month.' : 'You’ll be reminded on this day each month.'}>
+            <Select value={day} onChange={(e) => setDay(Number(e.target.value))}>
+              {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                <option key={d} value={d}>
+                  Day {d}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         {!goal && (
           <Field label={sip ? 'Already invested (optional)' : 'Already saved (optional)'} hint="Recorded as an opening entry today.">
             <MoneyInput value={initial} onChange={setInitial} placeholder="0" />

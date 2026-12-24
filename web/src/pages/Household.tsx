@@ -23,12 +23,13 @@ import {
   cx,
   useConfirm,
 } from '../components/ui'
-import { addDays, addMonths, formatDate, relativeDay, sameMonth, startOfMonth } from '../lib/dates'
+import { addDays, formatDate, relativeDay, sameMonth } from '../lib/dates'
 import { money } from '../lib/format'
 import { allOccurrenceViews, goalProgress, monthlyCommitments, nextDueFor, type ModuleKey } from '../lib/selectors'
+import { monthlyEquivalent as goalMonthly, nextInstalment } from '../lib/sip'
 import { useStore, type ResponsibleKind } from '../store/AppStore'
 import { roleOf } from '../store/profiles'
-import type { ContributionModel, Id, ISODate, SavingsGoal, SavingsTransaction } from '../types'
+import type { ContributionModel, Id } from '../types'
 
 // How the household divides costs. Only "assigned" is used today; how to split
 // fairly when partners earn differently is still to be decided.
@@ -62,11 +63,6 @@ interface ResponsibilityRow {
 }
 
 /** The next planned contribution date of a savings goal: this month's, unless it's already been made. */
-function nextContribution(goal: SavingsGoal, txs: SavingsTransaction[], today: ISODate): ISODate {
-  const doneThisMonth = txs.some((t) => t.goalId === goal.id && t.type === 'contribution' && sameMonth(t.date, today))
-  return addMonths(startOfMonth(today), doneThisMonth ? 1 : 0, goal.contributionDay)
-}
-
 function RenameModal({ open, current, onClose, onSave }: { open: boolean; current: string; onClose: () => void; onSave: (name: string) => void }) {
   const [name, setName] = useState(current)
   const [error, setError] = useState('')
@@ -188,12 +184,12 @@ export function Household() {
         module: 'savings',
         title: g.name,
         href: `/savings?g=${g.id}`,
-        amount: g.plannedMonthly,
+        amount: Math.round(goalMonthly(g)),
         amountLabel: '/ month',
         responsibleUserId: g.responsibleUserId,
         ownerUserId: g.ownerUserId,
         isPrivate: g.isPrivate,
-        next: nextContribution(g, data.savingsTransactions, today),
+        next: nextInstalment(g, data.savingsTransactions, today),
         status:
           g.targetAmount > 0 ? (
             <Badge tone="emerald">{Math.round(p.percent)}% saved</Badge>

@@ -11,6 +11,7 @@ import { BillFormModal, PaymentModal, RenewModal, SubscriptionFormModal } from '
 import { Avatar, Badge, Button, Card, CardHeader, Chips, EmptyState, PersonName, ProgressBar, StatCard, TextLink, cx } from '../components/ui'
 import { addDays, formatDate, formatFullDate, relativeDay, sameMonth } from '../lib/dates'
 import { documentTypeLabel, money } from '../lib/format'
+import { scheduleText } from '../lib/sip'
 import {
   dueItems,
   goalProgress,
@@ -400,7 +401,7 @@ function SavingsWidget({ inScope }: { inScope: (r: Ownership) => boolean }) {
                     <Badge tone="blue">SIP</Badge>
                   </div>
                   <p className="tabular mt-1 text-xs text-slate-500">
-                    {money(Math.round(x.value))} {x.hasValue ? 'value' : 'invested'} · {money(g.plannedMonthly)} on day {g.contributionDay}
+                    {money(Math.round(x.value))} {x.hasValue ? 'value' : 'invested'} · {scheduleText(g, money(g.plannedMonthly))}
                   </p>
                 </li>
               )

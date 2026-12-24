@@ -1,3 +1,4 @@
+import { frequencyOf, monthlyEquivalent, scheduleText, sipFrequencyLabel } from "./sip";
 import type { AppData, Id } from "../types";
 import {
   billCategoryLabel,
@@ -320,8 +321,10 @@ export function exportSavingsGoals(data: AppData, today: string) {
       "Name",
       "Kind",
       "Target",
-      "Planned monthly",
-      "Contribution day",
+      "Instalment",
+      "Frequency",
+      "Schedule",
+      "Per month",
       "Target date",
       "Status",
       "Saved so far",
@@ -342,7 +345,9 @@ export function exportSavingsGoals(data: AppData, today: string) {
         savingsKindLabel[g.kind],
         g.targetAmount || "",
         g.plannedMonthly,
-        g.contributionDay,
+        sipFrequencyLabel[frequencyOf(g)],
+        scheduleText(g, "").trim(),
+        Math.round(monthlyEquivalent(g)),
         g.targetDate,
         g.status,
         saved,
