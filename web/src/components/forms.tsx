@@ -75,6 +75,48 @@ function MethodSelect({ value, onChange }: { value: PaymentMethod | ''; onChange
 
 // ============================================================== Bill form
 
+/** An item's own notification time. It starts at the household's reminder time; saving that time means "follow the household". */
+export function useNotificationTime(saved?: string) {
+  const { raw } = useStore()
+  const household = raw.settings.reminderTime ?? '09:00'
+  const [time, setTime] = useState(saved ?? household)
+  // Unchanged keeps what was there; the household time means "follow the household time" (undefined).
+  const value = time === (saved ?? household) ? saved : time === household ? undefined : time
+  return { time, setTime, household, value }
+}
+
+export function NotificationTimeField({
+  time,
+  setTime,
+  household,
+  what,
+  isPrivate = false,
+  className,
+}: ReturnType<typeof useNotificationTime> & { what: string; isPrivate?: boolean; className?: string }) {
+  return (
+    <Field
+      label="Notification time"
+      className={className}
+      hint={
+        isPrivate
+          ? 'Private items aren’t sent to phones, so this time isn’t used while it’s private.'
+          : time === household
+            ? 'The household’s reminder time (Settings → Household reminders).'
+            : `Phones hear about this ${what} at ${time}, within 5 minutes.`
+      }
+    >
+      <div className="flex items-center gap-2">
+        <Input type="time" step={300} value={time} onChange={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && setTime(e.target.value)} />
+        {time !== household && (
+          <Button variant="ghost" size="sm" onClick={() => setTime(household)}>
+            Use the household time
+          </Button>
+        )}
+      </div>
+    </Field>
+  )
+}
+
 export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean; onClose: () => void; bill?: Bill; onSaved?: (id: Id) => void }) {
   const { raw, today, saveBill } = useStore()
   const members = useMembers()
@@ -90,9 +132,7 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
   const [responsible, setResponsible] = useState<Id>(bill?.responsibleUserId ?? raw.currentUserId)
   const [isPrivate, setIsPrivate] = useState(!!bill?.isPrivate)
   const [reminders, setReminders] = useState<number[]>(bill?.reminderDaysBefore ?? raw.settings.defaultReminderDays)
-  // A bill can notify at its own time; otherwise it goes out at the household's reminder time.
-  const myTime = raw.settings.reminderTime ?? '09:00'
-  const [time, setTime] = useState(bill?.reminderTime ?? myTime)
+  const notifyAt = useNotificationTime(bill?.reminderTime)
   const [priority, setPriority] = useState<Priority>(bill?.priority ?? 'normal')
   const [notes, setNotes] = useState(bill?.notes ?? '')
   const [payeeUpi, setPayeeUpi] = useState(bill?.payeeUpiId ?? '')
@@ -131,8 +171,7 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
         recurrence: { frequency, startDate, intervalDays: frequency === 'custom' ? Number(intervalDays) : undefined },
         paymentMethod: method || undefined,
         reminderDaysBefore: reminders,
-        // Unchanged keeps what was there; set to the household time means "follow the household time".
-        reminderTime: time === (bill?.reminderTime ?? myTime) ? bill?.reminderTime : time === myTime ? undefined : time,
+        reminderTime: notifyAt.value,
         priority,
         notes: notes.trim() || undefined,
         status: bill?.status ?? 'active',
@@ -302,23 +341,7 @@ export function BillFormModal({ open, onClose, bill, onSaved }: { open: boolean;
         <Field label="Remind me" className="sm:col-span-2">
           <ReminderDaysPicker value={reminders} onChange={setReminders} />
         </Field>
-        <Field
-          label="Notification time"
-          hint={
-            time === myTime
-              ? 'The household’s reminder time (Settings → Household reminders).'
-              : `Phones hear about this bill at ${time}, within 5 minutes.`
-          }
-        >
-          <div className="flex items-center gap-2">
-            <Input type="time" step={300} value={time} onChange={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && setTime(e.target.value)} />
-            {time !== myTime && (
-              <Button variant="ghost" size="sm" onClick={() => setTime(myTime)}>
-                Use the household time
-              </Button>
-            )}
-          </div>
-        </Field>
+        <NotificationTimeField {...notifyAt} what="bill" isPrivate={isPrivate} />
         <Field label="Notes (optional)" className="sm:col-span-2">
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Account number, landlord details, anything useful" />
         </Field>
@@ -580,6 +603,7 @@ export function SubscriptionFormModal({ open, onClose, sub, onSaved }: { open: b
   const [responsible, setResponsible] = useState<Id>(sub?.responsibleUserId ?? raw.currentUserId)
   const [isPrivate, setIsPrivate] = useState(!!sub?.isPrivate)
   const [reminders, setReminders] = useState<number[]>(sub?.reminderDaysBefore ?? raw.settings.defaultReminderDays)
+  const notifyAt = useNotificationTime(sub?.reminderTime)
   const [notes, setNotes] = useState(sub?.notes ?? '')
   const [error, setError] = useState('')
 
@@ -598,6 +622,7 @@ export function SubscriptionFormModal({ open, onClose, sub, onSaved }: { open: b
         status: sub?.status ?? 'active',
         trialEndsOn: isTrial ? next : undefined,
         reminderDaysBefore: reminders,
+        reminderTime: notifyAt.value,
         notes: notes.trim() || undefined,
         ownerUserId: sub?.ownerUserId ?? raw.currentUserId,
         responsibleUserId: responsible,
@@ -680,6 +705,7 @@ export function SubscriptionFormModal({ open, onClose, sub, onSaved }: { open: b
         <Field label="Remind me" className="sm:col-span-2">
           <ReminderDaysPicker value={reminders} onChange={setReminders} />
         </Field>
+        <NotificationTimeField {...notifyAt} what="subscription" isPrivate={isPrivate} className="sm:col-span-2" />
         <Field label="Notes (optional)" className="sm:col-span-2">
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
         </Field>
@@ -895,13 +921,15 @@ export function CustomReminderModal({ open, onClose }: { open: boolean; onClose:
   const [date, setDate] = useState<ISODate>(today)
   const [notes, setNotes] = useState('')
   const [isPrivate, setIsPrivate] = useState(false)
+  const notifyAt = useNotificationTime()
   const [error, setError] = useState('')
   const submit = () => {
     if (!title.trim()) return setError('What should we remind you about?')
-    addCustomReminder({ title: title.trim(), date, notes: notes.trim() || undefined, isPrivate })
+    addCustomReminder({ title: title.trim(), date, notes: notes.trim() || undefined, isPrivate, reminderTime: notifyAt.value })
     setTitle('')
     setNotes('')
     setIsPrivate(false)
+    notifyAt.setTime(notifyAt.household)
     onClose()
   }
   return (
@@ -925,6 +953,7 @@ export function CustomReminderModal({ open, onClose }: { open: boolean; onClose:
         <Field label="On">
           <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
+        <NotificationTimeField {...notifyAt} what="reminder" isPrivate={isPrivate} />
         <Field label="Notes (optional)">
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
         </Field>

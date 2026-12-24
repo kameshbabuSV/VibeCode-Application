@@ -412,6 +412,11 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("owner_user_id");
 
+                    b.Property<string>("ReminderTime")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reminder_time");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -581,6 +586,11 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("integer[]")
                         .HasColumnName("reminder_days_before");
+
+                    b.Property<string>("ReminderTime")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reminder_time");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -1076,6 +1086,11 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .HasColumnType("date")
                         .HasColumnName("recorded_through");
 
+                    b.Property<string>("ReminderTime")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reminder_time");
+
                     b.Property<string>("ResponsibleUserId")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -1327,6 +1342,11 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("integer[]")
                         .HasColumnName("reminder_days_before");
+
+                    b.Property<string>("ReminderTime")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reminder_time");
 
                     b.Property<string>("ResponsibleUserId")
                         .IsRequired()

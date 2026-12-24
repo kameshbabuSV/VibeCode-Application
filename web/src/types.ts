@@ -127,7 +127,7 @@ export interface Bill extends Ownership {
   paymentMethod?: PaymentMethod
   reminderDaysBefore: number[]
   priority: Priority
-  /** "HH:mm": this bill's own notification time for everyone. Missing: each person's reminder time (Settings). */
+  /** "HH:mm": this bill's own notification time. Missing: the household's reminder time (Settings). */
   reminderTime?: string
   notes?: string
   status: BillStatus
@@ -188,6 +188,8 @@ export interface PricePoint {
 }
 
 export interface Subscription extends Ownership {
+  /** Its own notification time, "HH:mm" (absent: the household's reminder time). */
+  reminderTime?: string
   id: Id
   name: string
   category: SubscriptionCategory
@@ -325,6 +327,8 @@ export type SavingsGoalKind = 'sip' | 'emergency' | 'vehicle' | 'house' | 'vacat
 export type SipFrequency = 'daily' | 'weekly' | 'fortnightly' | 'monthly' | 'quarterly'
 
 export interface SavingsGoal extends Ownership {
+  /** Its own notification time, "HH:mm" (absent: the household's reminder time). */
+  reminderTime?: string
   id: Id
   name: string
   kind: SavingsGoalKind
@@ -364,6 +368,8 @@ export interface SavingsTransaction {
 }
 
 export interface CustomReminder extends Privacy {
+  /** Its own notification time, "HH:mm" (absent: the household's reminder time). */
+  reminderTime?: string
   id: Id
   title: string
   date: ISODate
@@ -456,6 +462,8 @@ export type DocumentKind = 'passport' | 'id-card' | 'health-insurance' | 'life-i
 
 /** Passport, insurance policy, warranty, lease… with an optional expiry. */
 export interface HouseholdDocument extends Privacy {
+  /** Its own notification time, "HH:mm" (absent: the household's reminder time). */
+  reminderTime?: string
   id: Id
   title: string
   kind: DocumentKind

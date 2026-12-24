@@ -33,7 +33,7 @@ public class Bill : OwnedItem
     public int[] ReminderDaysBefore { get; set; } = [];
     public Priority Priority { get; set; } = Priority.Normal;
     public string? Notes { get; set; }
-    /// <summary>"HH:mm" in the household's time zone. Null: each person's own reminder time.</summary>
+    /// <summary>"HH:mm" in the household's time zone. Null: the household's reminder time.</summary>
     public string? ReminderTime { get; set; }
     public BillStatus Status { get; set; } = BillStatus.Active;
     public DateOnly CreatedOn { get; set; }
@@ -98,6 +98,8 @@ public class Subscription : OwnedItem
     public DateOnly? TrialEndsOn { get; set; }
     public int[] ReminderDaysBefore { get; set; } = [];
     public List<PricePoint> PriceHistory { get; set; } = [];
+    /// <summary>"HH:mm" in the household's time zone. Null: the household's reminder time.</summary>
+    public string? ReminderTime { get; set; }
     public string? Notes { get; set; }
     public DateOnly CreatedOn { get; set; }
 }
@@ -232,6 +234,8 @@ public class SavingsGoal : OwnedItem
     public DateOnly? StartDate { get; set; }
     /// <summary>Auto-debit SIPs: instalments up to this date were recorded automatically by the app.</summary>
     public DateOnly? RecordedThrough { get; set; }
+    /// <summary>"HH:mm" in the household's time zone. Null: the household's reminder time.</summary>
+    public string? ReminderTime { get; set; }
     public decimal? CurrentValue { get; set; }
     public DateOnly? ValueUpdatedOn { get; set; }
 }
@@ -252,6 +256,8 @@ public class CustomReminder : Record, IPrivatable
 {
     public string Title { get; set; } = "";
     public DateOnly Date { get; set; }
+    /// <summary>"HH:mm" in the household's time zone. Null: the household's reminder time.</summary>
+    public string? ReminderTime { get; set; }
     public string? Notes { get; set; }
     public string OwnerUserId { get; set; } = "";
     public bool IsPrivate { get; set; }
@@ -316,6 +322,8 @@ public class HouseholdDocument : Record, IPrivatable
     public int[] ReminderDaysBefore { get; set; } = [];
     public string? Notes { get; set; }
     public ReceiptFile? File { get; set; }
+    /// <summary>"HH:mm" in the household's time zone. Null: the household's reminder time.</summary>
+    public string? ReminderTime { get; set; }
     public string OwnerUserId { get; set; } = "";
     public bool IsPrivate { get; set; }
     string IPrivatable.PrivateTo => OwnerUserId;

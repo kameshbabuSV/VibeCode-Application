@@ -32,7 +32,7 @@ public class HouseholdData
 /// <param name="Name">What it is: "Electricity", "Netflix", "Car insurance".</param>
 /// <param name="Verb">"due", "renews", "expires"… used as "Netflix renews tomorrow".</param>
 /// <param name="PrivateTo">Set when only one profile may see it.</param>
-/// <param name="At">Its own notification time (a bill's), instead of each person's reminder time.</param>
+/// <param name="At">Its own notification time, instead of the household's reminder time.</param>
 public record DueThing(
     string Id, string Module, string Name, string Verb, decimal? Amount, DateOnly DueDate, string Href,
     string? ResponsibleUserId, string? PrivateTo, int[] ReminderDays, bool Done, TimeOnly? At = null);
@@ -65,14 +65,14 @@ public static class ReminderPlanner
             var remaining = Math.Max(o.AmountDue - paid.GetValueOrDefault(o.Id), 0);
             list.Add(new($"bill:{o.Id}", "bills", bill.Name, "due", remaining > 0 ? remaining : o.AmountDue, o.DueDate, $"/bills/{bill.Id}",
                 bill.ResponsibleUserId, Private(bill), bill.ReminderDaysBefore, remaining == 0,
-                TimeOnly.TryParse(bill.ReminderTime, out var at) ? at : null));
+                Time(bill.ReminderTime)));
         }
 
         foreach (var s in d.Subscriptions.Where(s => s.Status == SubscriptionStatus.Active))
         {
             var trial = s.TrialEndsOn is { } t && t >= today.AddDays(-30);
             list.Add(new($"sub:{s.Id}:{Iso(s.NextRenewalDate)}", "subscriptions", s.Name, trial ? "trial ends" : "renews", s.Price, s.NextRenewalDate,
-                $"/subscriptions/{s.Id}", s.ResponsibleUserId, Private(s), s.ReminderDaysBefore, false));
+                $"/subscriptions/{s.Id}", s.ResponsibleUserId, Private(s), s.ReminderDaysBefore, false, Time(s.ReminderTime)));
         }
 
         var vehicles = d.Vehicles.ToDictionary(v => v.Id);
@@ -98,17 +98,17 @@ public static class ReminderPlanner
                 list.Add(new($"save:{g.Id}:{Iso(slot.Key)}", "savings", daily ? $"{name} (this week)" : name, sip && g.AutoDebit == true ? "auto-debits" : "due",
                     // An auto-debit goes through by itself: once its day has passed it's done, even before the app records it.
                     slot.Amount, slot.DueDate, $"/savings?g={g.Id}", g.ResponsibleUserId, Private(g), daily ? [0] : [2],
-                    slot.Done || (sip && g.AutoDebit == true && slot.DueDate < today)));
+                    slot.Done || (sip && g.AutoDebit == true && slot.DueDate < today), Time(g.ReminderTime)));
         }
 
         foreach (var doc in d.Documents.Where(x => x.ExpiresOn is { } e && e <= horizon))
         {
             list.Add(new($"hdoc:{doc.Id}:{Iso(doc.ExpiresOn!.Value)}", "documents", doc.Title, "expires", null, doc.ExpiresOn.Value,
-                $"/documents?d={doc.Id}", doc.HolderUserId ?? doc.OwnerUserId, doc.IsPrivate ? doc.OwnerUserId : null, doc.ReminderDaysBefore, false));
+                $"/documents?d={doc.Id}", doc.HolderUserId ?? doc.OwnerUserId, doc.IsPrivate ? doc.OwnerUserId : null, doc.ReminderDaysBefore, false, Time(doc.ReminderTime)));
         }
 
         foreach (var c in d.CustomReminders)
-            list.Add(new($"custom:{c.Id}", "reminders", c.Title, "is today", null, c.Date, "/reminders", c.OwnerUserId, c.IsPrivate ? c.OwnerUserId : null, [0], false));
+            list.Add(new($"custom:{c.Id}", "reminders", c.Title, "is today", null, c.Date, "/reminders", c.OwnerUserId, c.IsPrivate ? c.OwnerUserId : null, [0], false, Time(c.ReminderTime)));
 
         return list;
     }
@@ -168,6 +168,8 @@ public static class ReminderPlanner
     /// <summary>Settle up nudges for today: open 30+ days, then once a week.</summary>
     public static List<OpenBalance> SettleNudges(HouseholdData d, DateOnly today) =>
         Balances(d, today).Where(b => b.Days >= SettleAfterDays && (b.Days - SettleAfterDays) % 7 == 0).ToList();
+
+    static TimeOnly? Time(string? hhmm) => TimeOnly.TryParse(hhmm, out var t) ? t : null;
 
     public static bool CanSee(DueThing t, string profileId) => t.PrivateTo is null || t.PrivateTo == profileId;
 

@@ -5,7 +5,7 @@ import { goalSaved } from '../lib/selectors'
 import { useStore } from '../store/AppStore'
 import { scheduleText, sipFrequencyLabel, monthlyEquivalent } from '../lib/sip'
 import type { Id, ISODate, SavingsGoal, SavingsGoalKind, SipFrequency } from '../types'
-import { ErrorText, PrivateField, useMembers } from './forms'
+import { ErrorText, NotificationTimeField, PrivateField, useMembers, useNotificationTime } from './forms'
 import { Button, Field, Input, Modal, MoneyInput, Select, Toggle } from './ui'
 
 /** Create or edit a savings goal. Maps to POST/PUT /api/savings-goals. */
@@ -39,6 +39,7 @@ export function GoalFormModal({
   const [initial, setInitial] = useState<number | ''>('')
   const [responsible, setResponsible] = useState<Id>(goal?.responsibleUserId ?? raw.currentUserId)
   const [isPrivate, setIsPrivate] = useState(!!goal?.isPrivate)
+  const notifyAt = useNotificationTime(goal?.reminderTime)
   const [error, setError] = useState('')
 
   const saved = goal ? goalSaved(goal.id, raw.savingsTransactions) : Number(initial) || 0
@@ -62,6 +63,7 @@ export function GoalFormModal({
         frequency: sip && freq !== 'monthly' ? freq : undefined,
         startDate: dated ? startDate : undefined,
         targetDate: targetDate || undefined,
+        reminderTime: notifyAt.value,
         ownerUserId: goal?.ownerUserId ?? raw.currentUserId,
         responsibleUserId: responsible,
         isPrivate,
@@ -178,6 +180,7 @@ export function GoalFormModal({
             </Select>
           </Field>
         )}
+        <NotificationTimeField {...notifyAt} what={sip ? 'SIP' : 'goal'} isPrivate={isPrivate} className="sm:col-span-2" />
       </div>
       <ErrorText>{error}</ErrorText>
     </Modal>
