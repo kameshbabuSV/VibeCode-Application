@@ -2,7 +2,7 @@ import { PiggyBank, Scale, Target } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { budgetStatuses, moneyFlow, type BudgetStatus } from '../lib/budgets'
-import { formatMonth } from '../lib/dates'
+import { formatDate, formatMonth } from '../lib/dates'
 import { money } from '../lib/format'
 import { upiCategories, upiCategoryColor, upiCategoryLabel } from '../lib/upi'
 import { useStore } from '../store/AppStore'
@@ -138,7 +138,7 @@ export function BudgetModal({ onClose }: { onClose: () => void }) {
 export function MoneyFlowCard({ onlyUserId }: { onlyUserId?: Id }) {
   const { data, today } = useStore()
   const flow = moneyFlow(data, today, onlyUserId)
-  if (!flow.income && !flow.spending) {
+  if (!flow.income && !flow.spending && !flow.paid) {
     return (
       <Card>
         <CardHeader title="Money this month" icon={Scale} />
@@ -148,14 +148,15 @@ export function MoneyFlowCard({ onlyUserId }: { onlyUserId?: Id }) {
       </Card>
     )
   }
-  const total = Math.max(flow.income, flow.commitments + flow.spending, 1)
+  const total = Math.max(flow.income, flow.paid + flow.due + flow.spending, 1)
   const pct = (n: number) => `${(Math.max(0, n) / total) * 100}%`
   return (
     <Card>
       <CardHeader title="Money this month" subtitle={onlyUserId ? 'Yours' : 'Household'} icon={Scale} />
       <div className="px-5 py-4">
         <div className="flex h-3 overflow-hidden rounded-full bg-slate-100">
-          <div className="bg-brand-500" style={{ width: pct(flow.commitments) }} title="Commitments" />
+          <div className="bg-brand-500" style={{ width: pct(flow.paid) }} title="Already paid" />
+          <div className="bg-brand-300" style={{ width: pct(flow.due) }} title="Still due" />
           <div className="bg-orange-400" style={{ width: pct(flow.spending) }} title="Everyday spending" />
           {flow.left > 0 && <div className="bg-emerald-400" style={{ width: pct(flow.left) }} title="Left" />}
         </div>
@@ -166,7 +167,8 @@ export function MoneyFlowCard({ onlyUserId }: { onlyUserId?: Id }) {
               {money(flow.salaries)} salary + {money(flow.otherIncome)} <Link to="/income" className="font-medium text-brand-600">other income</Link>
             </p>
           )}
-          <Line dot="bg-brand-500" label="Commitments (bills, subscriptions, savings, vehicles)" value={`− ${money(Math.round(flow.commitments))}`} />
+          <Line dot="bg-brand-500" label="Already paid (bills, subscriptions, savings, vehicles)" value={`− ${money(Math.round(flow.paid))}`} />
+          <Line dot="bg-brand-300" label={`Still due by ${formatDate(flow.monthEnd)}`} value={`− ${money(Math.round(flow.due))}`} />
           <Line dot="bg-orange-400" label="Everyday UPI spending so far" value={`− ${money(flow.spending)}`} />
           <div className="border-t border-slate-100 pt-2">
             <Line

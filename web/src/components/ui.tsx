@@ -79,7 +79,7 @@ export function PageHeader({ title, description, actions, badge }: { title: stri
   )
 }
 
-export function StatCard({ label, value, hint, tone = 'default', icon: Icon }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'danger' | 'success' | 'brand'; icon?: LucideIcon }) {
+export function StatCard({ label, value, hint, tone = 'default', icon: Icon, className }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'danger' | 'success' | 'brand'; icon?: LucideIcon; className?: string }) {
   const tones = {
     default: 'bg-slate-100 text-slate-600',
     danger: 'bg-rose-50 text-rose-600',
@@ -87,7 +87,7 @@ export function StatCard({ label, value, hint, tone = 'default', icon: Icon }: {
     brand: 'bg-brand-50 text-brand-600',
   }
   return (
-    <Card className="p-4">
+    <Card className={cx('p-4', className)}>
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-slate-500">{label}</p>
         {Icon && (
