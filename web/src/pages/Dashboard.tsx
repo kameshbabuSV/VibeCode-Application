@@ -7,6 +7,7 @@ import { QuickStart, StarterCard, useStarter } from '../components/QuickStart'
 import { ItemMenu } from '../components/ItemMenu'
 import { ReminderPrompt } from '../components/ReminderPrompt'
 import { BudgetAlerts, MoneyFlowCard } from '../components/Budgets'
+import { moneyFlow } from '../lib/budgets'
 import { SettleAlert } from '../components/SettleAlert'
 import { UpiMatches } from '../components/UpiMatches'
 import { BillFormModal, PaymentModal, RenewModal, SubscriptionFormModal } from '../components/forms'
@@ -116,6 +117,7 @@ export function Dashboard() {
     .filter((p) => scope === 'all' || p.paidByUserId === me)
     .reduce((s, p) => s + p.amount, 0)
   const commitments = monthlyCommitments(data, today, scope === 'mine' ? me : undefined)
+  const flow = useMemo(() => moneyFlow(data, today, scope === 'mine' ? me : undefined), [data, today, scope, me])
 
   // In "mine", point out overdue items someone else is responsible for.
   const othersOverdue =
@@ -200,7 +202,23 @@ export function Dashboard() {
       )}
 
       {/* Financial summary */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4" data-tour="summary">
+      <div className="grid grid-cols-2 gap-3 lg:gap-4 xl:grid-cols-5" data-tour="summary">
+        <StatCard
+          className="col-span-2 xl:col-span-1"
+          label="Left this month"
+          value={flow.income ? (flow.left < 0 ? `− ${money(Math.round(-flow.left))}` : money(Math.round(flow.left))) : '—'}
+          hint={
+            flow.income ? (
+              `${money(Math.round(flow.due))} more due by ${formatDate(flow.monthEnd)}`
+            ) : (
+              <>
+                Add {scope === 'mine' ? 'your' : 'a'} salary in <Link to="/settings" className="font-medium text-brand-600">Settings</Link> to see this
+              </>
+            )
+          }
+          icon={Wallet}
+          tone={!flow.income ? 'default' : flow.left < 0 ? 'danger' : 'success'}
+        />
         <StatCard label={`Due in ${settings.timelineDays} days`} value={money(money30.reduce((s, i) => s + (i.amount ?? 0), 0))} hint={`${money30.length} bills & renewals`} icon={CalendarRange} tone="brand" />
         <StatCard
           label="Overdue"
@@ -217,7 +235,7 @@ export function Dashboard() {
           tone="success"
         />
         <StatCard
-          label="Monthly commitments"
+          label="Commitments"
           value={money(Math.round(commitments.total))}
           hint={`${scope === 'mine' ? 'Yours: ' : ''}bills, subscriptions, savings & vehicles, per month`}
           icon={TrendingUp}

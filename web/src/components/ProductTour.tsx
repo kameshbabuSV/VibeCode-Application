@@ -36,7 +36,7 @@ function useSteps(): Step[] {
       target: 'summary',
       icon: Wallet,
       title: 'Your money at a glance',
-      body: 'What’s due in the next 30 days, anything overdue, what you’ve paid this month, and how much you’re committed to each month.',
+      body: 'How much is left to spend this month, what’s due in the next 30 days, anything overdue, what you’ve paid this month, and how much you’re committed to each month.',
     },
     {
       target: 'timeline',
