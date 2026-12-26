@@ -83,6 +83,8 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .AllowAnyMethod()
     .WithHeaders("Authorization", "Content-Type", ProfileTokens.Header)));
 
+builder.Services.AddSingleton(sp => new WebAuthn(webOrigins, sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
+
 var app = builder.Build();
 
 // Development convenience: create/upgrade the tables on start-up, so the database
@@ -120,6 +122,7 @@ app.MapGet("/api/health", async (AppDbContext db) =>
 }).WithTags("Health");
 
 app.MapProfileEndpoints();
+app.MapBiometricEndpoints();
 app.MapDataEndpoints();
 app.MapReceiptEndpoints();
 app.MapAccountEndpoints();

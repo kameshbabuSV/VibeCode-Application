@@ -1,3 +1,4 @@
+import { BiometricCard } from '../components/BiometricCard'
 import { ExportMenu } from '../components/ExportMenu'
 import { downloadFile, exportBills, exportFuelLogs, exportMaintenance, exportPayments, exportSavingsGoals, exportSavingsTransactions, exportSubscriptions, exportUpiTransactions, exportVehicles } from '../lib/export'
 import { Bell, BellRing, Brush, Check, CheckCircle2, Compass, Database, Download, KeyRound, LayoutDashboard, Palette, RotateCcw, ShieldCheck, Trash2, User } from 'lucide-react'
@@ -804,6 +805,7 @@ export function Settings() {
         <ThemesCard />
         <TourCard />
         <PinCard />
+        <BiometricCard />
         {authMode === 'supabase' && isAdmin && <PasswordCard />}
         {authMode === 'supabase' && !isAdmin && <LoginManagedCard />}
 

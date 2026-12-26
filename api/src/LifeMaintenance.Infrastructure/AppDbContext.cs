@@ -51,6 +51,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
     public DbSet<SettleEntry> SettleEntries => Set<SettleEntry>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
     public DbSet<ReminderLog> ReminderLogs => Set<ReminderLog>();
+    public DbSet<ProfileCredential> ProfileCredentials => Set<ProfileCredential>();
 
     /// <summary>JSON settings for nested values stored in jsonb columns (enums spelled like the web app).</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -133,6 +134,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IAccountContex
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.AccountId, x.ProfileId, x.Key }).IsUnique();
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<ProfileCredential>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.CredentialId).IsUnique();
+            e.HasIndex(x => new { x.AccountId, x.ProfileId });
+            e.Property(x => x.DeviceName).HasMaxLength(80);
+            // Deleting a profile (or the whole login) removes its devices.
+            e.HasOne<Profile>().WithMany().HasForeignKey(x => new { x.AccountId, x.ProfileId }).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<ActivityEntry>(e =>
         {

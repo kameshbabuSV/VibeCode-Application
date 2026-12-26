@@ -45,7 +45,7 @@ public static class ProfileEndpoints
     public const int MaxAttempts = 5;
     public static readonly TimeSpan LockFor = TimeSpan.FromMinutes(15);
 
-    static ProfileCard Card(Profile p) => new(p.Id, p.Name, p.Color, p.Avatar, p.Role, p.HasPin);
+    public static ProfileCard Card(Profile p) => new(p.Id, p.Name, p.Color, p.Avatar, p.Role, p.HasPin);
 
     /// <summary>An error the web app can act on: a message for people and a code for the app.</summary>
     public static IResult Error(int status, string code, string message, object? extra = null) =>

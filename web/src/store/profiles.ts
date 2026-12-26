@@ -1,5 +1,6 @@
 import { createEmptyData, createMockData, DATA_VERSION } from '../data/mock'
 import { ApiError, apiFetch } from '../lib/api'
+import { toB64url, type AssertionJson, type AttestationJson, type BiometricChallenge, type BiometricDevice } from '../lib/biometric'
 import { newId } from '../lib/format'
 import type { AppData, CurrencyCode, HouseholdMember, Id, ISODate, ProfileRole, User } from '../types'
 import type { ProfileInput } from './AppStore'
@@ -109,7 +110,22 @@ export interface Opened {
   token?: string
 }
 
-export type PinErrorCode = 'wrong-pin' | 'locked' | 'no-pin' | 'password-required' | 'name-taken' | 'invalid' | 'not-found' | 'offline' | 'other'
+export type PinErrorCode =
+  | 'wrong-pin'
+  | 'locked'
+  | 'no-pin'
+  | 'password-required'
+  | 'name-taken'
+  | 'invalid'
+  | 'not-found'
+  | 'biometric-failed'
+  | 'biometric-removed'
+  | 'expired'
+  | 'not-yours'
+  | 'bad-origin'
+  | 'too-many'
+  | 'offline'
+  | 'other'
 
 export class PinError extends Error {
   code: PinErrorCode
@@ -140,6 +156,20 @@ export interface ProfileBackend {
    * included, can set another person's PIN for them.
    */
   setPin(id: Id, pin: string, passwordChecked: boolean): Promise<Opened>
+  /** Fingerprint / face unlock. */
+  biometric: BiometricBackend
+}
+
+/** Fingerprint / face unlock: the server (or, in the demo, this browser) checks what the device signed. */
+export interface BiometricBackend {
+  /** From the profile screen: a challenge for this profile's devices. */
+  unlockOptions(id: Id): Promise<BiometricChallenge>
+  unlock(id: Id, state: string, response: AssertionJson): Promise<Opened>
+  /** Inside your own open profile: add the device in hand. */
+  registerOptions(id: Id): Promise<BiometricChallenge>
+  register(id: Id, state: string, response: AttestationJson, deviceName: string): Promise<{ id: string; credentialId: string }>
+  devices(id: Id): Promise<BiometricDevice[]>
+  remove(id: Id, deviceId: string): Promise<void>
 }
 
 /** Real logins: change the open profile's own PIN (the server checks the current one). */
@@ -149,12 +179,15 @@ export async function changePinRemote(id: Id, currentPin: string, pin: string): 
 
 export const isPin = (pin: string) => /^\d{4}$/.test(pin)
 
-const codes: PinErrorCode[] = ['wrong-pin', 'locked', 'no-pin', 'password-required', 'name-taken', 'invalid', 'not-found']
+const codes: PinErrorCode[] = ['wrong-pin', 'locked', 'no-pin', 'password-required', 'name-taken', 'invalid', 'not-found', 'biometric-failed', 'biometric-removed', 'expired', 'not-yours', 'bad-origin', 'too-many']
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+async function call<T>(path: string, body?: unknown, method?: 'POST' | 'DELETE'): Promise<T> {
   try {
-    const res = await apiFetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    return (await res.json()) as T
+    const res = await apiFetch(
+      path,
+      method === 'DELETE' ? { method } : body === undefined && !method ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) },
+    )
+    return (res.status === 204 ? undefined : await res.json()) as T
   } catch (e) {
     if (e instanceof ApiError) {
       const code = codes.find((c) => c === e.code) ?? (e.status === 0 ? 'offline' : 'other')
@@ -171,6 +204,91 @@ export const remoteProfiles: ProfileBackend = {
   create: (input) => call('/api/profiles', { ...input, id: newId('u') }),
   unlock: (id, pin) => call(`/api/profiles/${encodeURIComponent(id)}/unlock`, { pin }),
   setPin: (id, pin) => call(`/api/profiles/${encodeURIComponent(id)}/pin`, { pin }),
+  biometric: {
+    unlockOptions: (id) => call(`/api/profiles/${encodeURIComponent(id)}/biometric-unlock/options`, {}),
+    unlock: (id, state, response) => call(`/api/profiles/${encodeURIComponent(id)}/biometric-unlock`, { state, response }),
+    registerOptions: (id) => call(`/api/profiles/${encodeURIComponent(id)}/biometrics/options`, {}),
+    register: (id, state, response, deviceName) => call(`/api/profiles/${encodeURIComponent(id)}/biometrics`, { state, response, deviceName }),
+    devices: (id) => call(`/api/profiles/${encodeURIComponent(id)}/biometrics`),
+    remove: (id, deviceId) => call(`/api/profiles/${encodeURIComponent(id)}/biometrics/${encodeURIComponent(deviceId)}`, undefined, 'DELETE'),
+  },
+}
+
+/**
+ * Demo sign-in: the devices live in this browser. The browser still asks for the real fingerprint or face,
+ * but nothing checks the signature (like the demo's PINs, it's for trying the app, not real security).
+ */
+function localBiometric(accountId: Id, find: (id: Id) => ProfileCard | undefined): BiometricBackend {
+  type Row = BiometricDevice & { profileId: Id; credentialId: string }
+  const key = `life-maintenance:demo-biometric:${accountId}`
+  const rows = (): Row[] => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? '[]') as Row[]
+    } catch {
+      return []
+    }
+  }
+  const save = (list: Row[]) => localStorage.setItem(key, JSON.stringify(list))
+  const challenge = () => toB64url(crypto.getRandomValues(new Uint8Array(32)))
+  const challengeOf = (clientDataJSON: string) => {
+    const b64 = clientDataJSON.replace(/-/g, '+').replace(/_/g, '/')
+    return (JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, '='))) as { challenge: string }).challenge
+  }
+  const profile = (id: Id) => {
+    const p = find(id)
+    if (!p) throw new PinError('not-found', 'That profile no longer exists.')
+    return p
+  }
+  return {
+    async unlockOptions(id) {
+      const mine = rows().filter((r) => r.profileId === id)
+      if (!mine.length) throw new PinError('biometric-removed', 'Fingerprint unlock is off for this profile. Use your PIN.')
+      const c = challenge()
+      return { state: c, options: { challenge: c, rpId: location.hostname, timeout: 60_000, userVerification: 'required', allowCredentials: mine.map((r) => ({ type: 'public-key', id: r.credentialId })) } }
+    },
+    async unlock(id, state, response) {
+      const list = rows()
+      const row = list.find((r) => r.profileId === id && r.credentialId === response.rawId)
+      if (!row) throw new PinError('biometric-removed', 'This device can no longer open the profile with a fingerprint. Use your PIN.')
+      if (challengeOf(response.response.clientDataJSON) !== state) throw new PinError('biometric-failed', "Couldn't confirm it's you. Try again or use your PIN.")
+      save(list.map((r) => (r === row ? { ...r, lastUsedAt: new Date().toISOString() } : r)))
+      return { profile: profile(id) }
+    },
+    async registerOptions(id) {
+      const p = profile(id)
+      const c = challenge()
+      return {
+        state: c,
+        options: {
+          challenge: c,
+          rp: { id: location.hostname, name: 'KleanAspect' },
+          user: { id: toB64url(new TextEncoder().encode(`${accountId}|${id}`).slice(0, 64)), name: p.name, displayName: p.name },
+          pubKeyCredParams: [
+            { type: 'public-key', alg: -7 },
+            { type: 'public-key', alg: -257 },
+          ],
+          authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'discouraged', userVerification: 'required' },
+          attestation: 'none',
+          timeout: 60_000,
+          excludeCredentials: rows()
+            .filter((r) => r.profileId === id)
+            .map((r) => ({ type: 'public-key', id: r.credentialId })),
+        },
+      }
+    },
+    async register(id, state, response, deviceName) {
+      if (challengeOf(response.response.clientDataJSON) !== state) throw new PinError('biometric-failed', "This device couldn't be set up. Try again.")
+      const row: Row = { id: newId('bio'), profileId: id, credentialId: response.rawId, deviceName, createdAt: new Date().toISOString() }
+      save([...rows(), row])
+      return { id: row.id, credentialId: row.credentialId }
+    },
+    async devices(id) {
+      return rows().filter((r) => r.profileId === id)
+    },
+    async remove(id, deviceId) {
+      save(rows().filter((r) => !(r.profileId === id && r.id === deviceId)))
+    },
+  }
 }
 
 /** Demo sign-in only. Not real security (it all lives in this browser), but it behaves like the real thing. */
@@ -193,8 +311,14 @@ export function localProfiles(opts: { accountId: Id; email: string; seed: 'demo'
   const save = (d: AppData) => localStorage.setItem(key, JSON.stringify(d))
   const card = (u: User, d: AppData): ProfileCard => ({ id: u.id, name: u.name, color: u.color, avatar: u.avatar, role: roleOf(u, d), hasPin: !!u.pinHash })
   const failures = new Map<Id, { count: number; until: number }>()
+  const biometric = localBiometric(opts.accountId, (id) => {
+    const d = load()
+    const u = d.users.find((x) => x.id === id)
+    return u && card(u, d)
+  })
 
   return {
+    biometric,
     async list() {
       const d = load()
       return { configured: d.account.configured, profiles: d.users.map((u) => card(u, d)) }

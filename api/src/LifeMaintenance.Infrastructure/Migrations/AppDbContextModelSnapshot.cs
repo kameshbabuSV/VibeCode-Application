@@ -973,6 +973,64 @@ namespace LifeMaintenance.Infrastructure.Migrations
                     b.ToTable("profiles", (string)null);
                 });
 
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.ProfileCredential", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<byte[]>("CredentialId")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("credential_id");
+
+                    b.Property<string>("DeviceName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("device_name");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("profile_id");
+
+                    b.Property<byte[]>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("public_key");
+
+                    b.Property<long>("SignCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sign_count");
+
+                    b.HasKey("Id")
+                        .HasName("pk_profile_credentials");
+
+                    b.HasIndex("CredentialId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_profile_credentials_credential_id");
+
+                    b.HasIndex("AccountId", "ProfileId")
+                        .HasDatabaseName("ix_profile_credentials_account_id_profile_id");
+
+                    b.ToTable("profile_credentials", (string)null);
+                });
+
             modelBuilder.Entity("LifeMaintenance.Core.Entities.PushDevice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1887,6 +1945,16 @@ namespace LifeMaintenance.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_profiles_accounts_account_id");
+                });
+
+            modelBuilder.Entity("LifeMaintenance.Core.Entities.ProfileCredential", b =>
+                {
+                    b.HasOne("LifeMaintenance.Core.Entities.Profile", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId", "ProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_profile_credentials_profiles_account_id_profile_id");
                 });
 
             modelBuilder.Entity("LifeMaintenance.Core.Entities.PushDevice", b =>
