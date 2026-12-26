@@ -1,9 +1,11 @@
-import { ArrowLeft, Check, Crown, Delete, Globe, KeyRound, Lock, LogOut, UserPlus } from 'lucide-react'
+import { ArrowLeft, Check, Crown, Delete, Fingerprint, Globe, KeyRound, Lock, LogOut, UserPlus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { AvatarPicker, AvatarPreview } from '../components/AvatarPicker'
 import { Badge, Button, Card, Field, Input, MoneyInput, Select, cx } from '../components/ui'
 import { avatarColors, currencies, currencyInfo, guessCurrency, relationships, timezoneForCurrency } from '../lib/locale'
 import { useAuth } from '../store/Auth'
+import { BiometricCancelled, biometricAvailable, biometricName, enrolledHere, enrollThisDevice, forgetEnrolled, getAssertion, type BiometricChallenge } from '../lib/biometric'
+import { setProfileToken } from '../lib/api'
 import { isPin, PinError, type Opened, type ProfileBackend, type ProfileCard } from '../store/profiles'
 import { BrandMark, Wordmark } from '../components/Brand'
 import type { CurrencyCode } from '../types'
@@ -18,6 +20,7 @@ type Screen =
   | { kind: 'create'; owner: boolean }
   | { kind: 'pin'; profile: ProfileCard }
   | { kind: 'set-pin'; profile: ProfileCard; forgot: boolean }
+  | { kind: 'offer-biometric'; opened: Opened }
 
 export function ProfileScreens({ backend, remote, onOpened }: { backend: ProfileBackend; remote: boolean; onOpened: (o: Opened, created?: boolean) => void }) {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' })
@@ -65,8 +68,16 @@ export function ProfileScreens({ backend, remote, onOpened }: { backend: Profile
         />
       )}
       {screen.kind === 'create' && (
-        <CreateProfile owner={screen.owner} backend={backend} onBack={screen.owner ? undefined : back} onOpened={(o) => onOpened(o, true)} existing={profiles.length} />
+        <CreateProfile
+          owner={screen.owner}
+          backend={backend}
+          onBack={screen.owner ? undefined : back}
+          // A brand-new profile on a device with a fingerprint or face check: offer it before going in.
+          onOpened={(o) => void biometricAvailable().then((ok) => (ok ? setScreen({ kind: 'offer-biometric', opened: o }) : onOpened(o, true)))}
+          existing={profiles.length}
+        />
       )}
+      {screen.kind === 'offer-biometric' && <OfferBiometric opened={screen.opened} backend={backend} onDone={() => onOpened(screen.opened, true)} />}
       {screen.kind === 'pin' && (
         <EnterPin
           profile={screen.profile}
@@ -268,6 +279,71 @@ function EnterPin({
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState({ message: '', attempt: 0 })
   const [changedAt, setChangedAt] = useState<string>()
+  const { session } = useAuth()
+  const accountId = session?.accountId ?? ''
+
+  // Fingerprint / face: offered when this device was set up for this profile. The challenge is fetched
+  // ahead, so tapping the button goes straight to the device prompt (Safari only allows it right after a tap).
+  const [biometric, setBiometric] = useState<string | null>(null)
+  const [biometricNote, setBiometricNote] = useState('')
+  const ready = useRef<{ challenge: BiometricChallenge; at: number } | null>(null)
+  const fetchChallenge = useCallback(async () => {
+    const challenge = await backend.biometric.unlockOptions(profile.id)
+    ready.current = { challenge, at: Date.now() }
+    return challenge
+  }, [backend, profile.id])
+
+  const turnedOff = useCallback(() => {
+    forgetEnrolled(accountId, profile.id)
+    setBiometric(null)
+  }, [accountId, profile.id])
+
+  const openWithBiometric = useCallback(
+    async (auto = false) => {
+      setBusy(true)
+      setBiometricNote('')
+      try {
+        const fresh = ready.current && Date.now() - ready.current.at < 4 * 60_000 ? ready.current.challenge : await fetchChallenge()
+        ready.current = null
+        const response = await getAssertion(fresh)
+        onOpened(await backend.biometric.unlock(profile.id, fresh.state, response))
+        return
+      } catch (e) {
+        if (e instanceof PinError && e.code === 'biometric-removed') {
+          turnedOff()
+          setBiometricNote(e.message)
+          return
+        }
+        if (!(e instanceof BiometricCancelled)) setBiometricNote(message(e))
+        else if (!auto) setBiometricNote('Cancelled. Try again or enter your PIN.')
+      } finally {
+        setBusy(false)
+      }
+      void fetchChallenge().catch(() => undefined) // ready for the next tap
+    },
+    [backend, profile.id, fetchChallenge, onOpened, turnedOff],
+  )
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      if (!enrolledHere(accountId, profile.id) || !(await biometricAvailable())) return
+      try {
+        await fetchChallenge()
+      } catch (e) {
+        if (alive && e instanceof PinError && e.code === 'biometric-removed') turnedOff()
+        return
+      }
+      if (!alive) return
+      setBiometric(biometricName())
+      void openWithBiometric(true) // ask straight away; the PIN pad stays there if they cancel
+    })()
+    return () => {
+      alive = false
+    }
+    // Once per profile screen: asking again on every render would keep re-opening the prompt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId, profile.id])
 
   const submit = async (pin: string) => {
     setBusy(true)
@@ -289,11 +365,21 @@ function EnterPin({
         <AvatarPreview draft={profile} />
         <h1 className="mt-3 text-xl font-semibold text-slate-900">Hi, {profile.name}</h1>
         <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-500">
-          <Lock className="size-3.5" /> Enter your 4-digit PIN
+          <Lock className="size-3.5" /> {biometric ? `Use ${biometric}, or enter your PIN` : 'Enter your 4-digit PIN'}
         </p>
         <div className="mt-6">
           <PinPad onComplete={(pin) => void submit(pin)} busy={busy} error={failure.message} attempt={failure.attempt} />
         </div>
+        {biometric && (
+          <Button variant="secondary" icon={Fingerprint} className="mt-5" disabled={busy} onClick={() => void openWithBiometric()}>
+            Use {biometric}
+          </Button>
+        )}
+        {biometricNote && (
+          <p className="mt-3 max-w-xs text-sm text-slate-600" role="status">
+            {biometricNote}
+          </p>
+        )}
         {changedAt && (
           <p className="mt-5 max-w-xs rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">
             This profile's PIN was reset on{' '}
@@ -305,6 +391,50 @@ function EnterPin({
           Forgot PIN?
         </button>
       </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- Fingerprint / face, offered after creating a profile
+
+function OfferBiometric({ opened, backend, onDone }: { opened: Opened; backend: ProfileBackend; onDone: () => void }) {
+  const { session } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const name = biometricName()
+
+  const turnOn = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      // Turning it on needs the new profile open on the server; the gate sets the same token again on the way in.
+      setProfileToken(opened.token ?? null)
+      await enrollThisDevice(backend.biometric, session?.accountId ?? '', opened.profile.id)
+      onDone()
+    } catch (e) {
+      setError(e instanceof BiometricCancelled ? '' : message(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-center text-center">
+      <span className="flex size-14 items-center justify-center rounded-full bg-brand-50 text-brand-600">
+        <Fingerprint className="size-7" />
+      </span>
+      <h1 className="mt-4 text-xl font-semibold text-slate-900">Use {name} next time?</h1>
+      <p className="mt-2 max-w-sm text-sm text-slate-600">Open your profile on this device without typing the PIN. Your PIN keeps working.</p>
+      <p className="mt-2 max-w-sm text-xs text-slate-500">Anyone whose fingerprint or face is saved on this device could open your profile. On a shared phone, choose Not now.</p>
+      <ErrorText>{error}</ErrorText>
+      <div className="mt-6 flex flex-wrap justify-center gap-3">
+        <Button variant="secondary" disabled={busy} onClick={onDone}>
+          Not now
+        </Button>
+        <Button icon={Fingerprint} disabled={busy} onClick={() => void turnOn()}>
+          Turn on
+        </Button>
+      </div>
+      <p className="mt-4 text-xs text-slate-500">You can change this any time in Settings.</p>
     </div>
   )
 }
